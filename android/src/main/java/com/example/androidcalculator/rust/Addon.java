@@ -159,6 +159,7 @@ public final class Addon {
     public static String fontScale(Context c, String unused) { return String.valueOf(c.getResources().getConfiguration().fontScale); }
 
     public static String updateChecks(Context c, String on) { UpdateJob.schedule(c, "1".equals(on)); return "ok"; }
+    public static String marketsWidgetSync(Context c, String unused) { MarketsWidget.sync(c); return "ok"; }
 
     /** Crash info for the "the app closed because of an error" screen: system record since the last check. */
     public static String lastCrash(Context c, String unused) { return Crash.exitInfo(c); }

@@ -596,6 +596,7 @@ fn effect(
             }
             let js = serde_json::json!({"updated": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0), "items": items});
             let _ = std::fs::write(data.join("markets_widget.json"), js.to_string());
+            let _ = crate::addon::call(j, "marketsWidgetSync", "");
         }
         Effect::Click => {
             j.run(|env, act| {

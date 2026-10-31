@@ -2,7 +2,7 @@
 
 Rust rewrite of the original Java calculator (version 2.8.0.0). The app itself is Rust: it runs as an
 Android `NativeActivity` (`android-activity` crate) and draws the UI itself. A small optional Java add-on
-(`android/src/main/java`) adds what needs Android classes: home screen widget, quick settings tile,
+(`android/src/main/java`) adds what needs Android classes: home screen widgets (last result + starred market prices), quick settings tile,
 floating calculator, voice input, text-to-speech/TalkBack announcements, background update check and
 Gemini Nano (ML Kit GenAI Prompt API, on-device only). If an add-on feature is missing, the Rust app keeps working.
 

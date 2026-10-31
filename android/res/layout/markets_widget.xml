@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/mw_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="12dp"
+    android:background="#EE1C1C1E">
+    <TextView android:id="@+id/mw_title" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="Markets" android:textColor="#9A9A9A" android:textSize="12sp" android:maxLines="1" />
+    <ListView android:id="@+id/mw_list" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:divider="@android:color/transparent" android:dividerHeight="2dp" />
+    <TextView android:id="@+id/mw_empty" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:gravity="center" android:text="No starred tickers yet" android:textColor="#9A9A9A" android:textSize="13sp" />
+</LinearLayout>
