@@ -21,7 +21,7 @@ fn main() {
             app.photo = App::photo_result(img); app.screen = Screen::Photo;
         }
         else if let Some(n) = s.strip_prefix("nav:") {
-            let sc = match n { "quiz" => Screen::Quiz, "formulas" => Screen::Formulas, "stats" => Screen::StatsCharts, "market" => Screen::MarketDetail, "new" => Screen::WhatsNew, "history" => Screen::History, "vat" => Screen::Vat, "conv" => Screen::Converter, "settings" => Screen::Settings, "photo" => Screen::Photo, "games" => Screen::Games, "prog" => Screen::Prog, "cheat" => Screen::Cheat, "pick" => Screen::PickUnit { from: true }, _ => Screen::Calc };
+            let sc = match n { "quiz" => Screen::Quiz, "markets" => Screen::Markets, "formulas" => Screen::Formulas, "stats" => Screen::StatsCharts, "market" => Screen::MarketDetail, "new" => Screen::WhatsNew, "history" => Screen::History, "vat" => Screen::Vat, "conv" => Screen::Converter, "settings" => Screen::Settings, "photo" => Screen::Photo, "games" => Screen::Games, "prog" => Screen::Prog, "cheat" => Screen::Cheat, "pick" => Screen::PickUnit { from: true }, _ => Screen::Calc };
             app.handle(&Action::Nav(sc));
         }
         else if let Some(n) = s.strip_prefix("tool:") { app.handle(&Action::OpenTool(n.parse().unwrap())); }
@@ -29,7 +29,7 @@ fn main() {
         else if let Some(n) = s.strip_prefix("focus:") { app.handle(&Action::Focus(n.parse().unwrap())); }
         else if let Some(k) = s.strip_prefix("fk:") { for c in k.split('_') { let c: &'static str = Box::leak(c.to_string().into_boxed_str()); app.handle(&Action::FormKey(c)); } }
         else if s == "tools" { app.handle(&Action::Nav(Screen::Tools)); }
-        else if let Some(t) = s.strip_prefix("ask:") { app.handle(&Action::Nav(Screen::Ask)); app.ask_text = t.replace('_', " "); app.nano = "unavailable".into(); let e = calculator::expr::text_to_expr(&app.ask_text).map(|e| (e, false)); app.ask_result(e); }
+        else if let Some(t) = s.strip_prefix("ask:") { app.handle(&Action::Nav(Screen::Ask)); app.ask_text = t.replace('_', " "); app.nano = "unavailable".into(); let e = calculator::expr::text_to_expr(&app.ask_text).map(|e| (e, 0u8)); app.ask_result(e); }
         else if let Some(n) = s.strip_prefix("scroll:") { app.scroll = n.parse().unwrap(); }
         else if let Some(n) = s.strip_prefix("game:") { app.handle(&Action::GameNav(n.parse().unwrap())); }
         else if let Some(n) = s.strip_prefix("gm:") { app.handle(&Action::GameMove(n.parse().unwrap())); }
@@ -49,8 +49,19 @@ fn main() {
     if app.screen == Screen::Formulas { app.dialog_result(3,"Rectangle area\nwidth*height");app.dialog_result(3,"Kinetic energy\nmass*speed^2/2"); }
     if app.screen == Screen::StatsCharts { app.stats_data=vec![4.,8.,6.,10.]; }
     if app.screen == Screen::MarketDetail {
-        app.market_sel=calculator::market::parse_crypto(r#"{"bitcoin":{"eur":62123.45,"eur_24h_change":2.12,"eur_market_cap":1200000000000.0,"eur_24h_vol":30000000000.0}}"#).first().cloned();
+        app.market_sel=calculator::market::parse_crypto(r#"[{"id":"bitcoin","symbol":"btc","name":"Bitcoin","image":"","current_price":62123.45,"price_change_percentage_24h":2.12,"market_cap":1200000000000.0,"total_volume":30000000000.0,"last_updated":"2026-10-31T18:00:00.000Z"}]"#).first().cloned();
         app.market_hist=(0..50).map(|i|(1791980000.+i as f64*900.,62000.+(i as f64*0.25).sin()*200.)).collect(); app.market_point=25;
+        app.s.fav_markets.push(calculator::portfolio::FavMarket::new("ethereum","ETH","Ethereum",false,None));
+    }
+    if app.screen == Screen::Markets {
+        app.market_quotes=calculator::market::parse_crypto(r#"[{"id":"bitcoin","symbol":"btc","name":"Bitcoin","image":"","current_price":62123.45,"price_change_percentage_24h":2.12,"market_cap":1.2e12,"total_volume":3e10,"last_updated":"2026-10-31T18:00:00.000Z"},{"id":"ethereum","symbol":"eth","name":"Ethereum","image":"","current_price":3245.1,"price_change_percentage_24h":-1.05,"market_cap":3e11,"total_volume":1e10,"last_updated":"2026-10-31T18:00:00.000Z"}]"#);
+        app.fav_quotes=app.market_quotes.clone();
+        let mut f=calculator::portfolio::FavMarket::new("bitcoin","BTC","Bitcoin",false,None); f.amount=0.5;
+        app.s.fav_markets=vec![f];
+        app.global_stats=Some((17555,1314));
+        app.market_results=calculator::market::parse_search(r#"{"quotes":[{"symbol":"NESN.SW","quoteType":"EQUITY","shortname":"Nestle SA","exchange":"SWX"}]}"#);
+        app.market_search="nestle".into();
+        app.alert_hits=vec!["ETH: <= 3000".into()];
     }
     if app.s.rates.is_none() { app.s.rates = calculator::convert::parse_ecb("<Cube time='2026-09-24'><Cube currency='USD' rate='1.1367'/><Cube currency='GBP' rate='0.85986'/></Cube>"); }
     let fonts = calculator::draw::Fonts::new();

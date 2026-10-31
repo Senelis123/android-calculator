@@ -73,6 +73,15 @@ Configure these repository Actions secrets before publishing:
 RELEASE_KEYSTORE_BASE64, RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS.
 Do not commit a production or release keystore to the repository.
 
+
+## 2.9.0.0
+
+- **On-device AI word problems**: the built-in Needle 2 model (45M parameters, Cactus Compute, Apache-2.0) understands word problems fully offline - it picks the expression and the calculator's own evaluator computes the answer. Follow-up questions and step-by-step solutions included.
+- **Markets**: search any stock, ETF or crypto in the world (Yahoo Finance), star favorites, set held amounts for a portfolio total (EUR/USD), price alerts, logos, full price history (MAX), gainers/losers/A-Z sorting, compare two assets on one chart, and worldwide market counts (CoinGecko, live).
+- Photo solver can hand a recognized problem straight to the AI.
+
+Needle 2 model and engine: `third_party/needle` (Apache-2.0, license in `LICENSE-needle2`).
+
 ## 2.8.0.0
 
 Reliability fixes (programmer mode and complex numbers): oversized input no longer wraps into another number,

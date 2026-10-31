@@ -66,7 +66,6 @@ fn lex(s: &str) -> Option<Vec<T>> {
                             }
                         }
                         out.push(T::N(n.parse().ok()?));
-                        prev_num = true;
                     }
                     _ => return None,
                 }

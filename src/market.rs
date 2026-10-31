@@ -217,7 +217,11 @@ pub fn parse_search(json: &str) -> Vec<SearchResult> {
                 symbol: symbol.into(),
                 name: name.into(),
                 kind: kind.into(),
-                exchange: q.get("exchange").and_then(Value::as_str).unwrap_or("").into(),
+                exchange: q
+                    .get("exchange")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .into(),
             });
         }
     }
@@ -226,7 +230,10 @@ pub fn parse_search(json: &str) -> Vec<SearchResult> {
 
 /// CoinGecko search: find a coin's id and logo by name/symbol (for searched crypto).
 pub fn cg_search_url(q: &str) -> String {
-    format!("https://api.coingecko.com/api/v3/search?query={}", urlencode(q))
+    format!(
+        "https://api.coingecko.com/api/v3/search?query={}",
+        urlencode(q)
+    )
 }
 
 /// (coingecko id, symbol, name, logo url) from /search.
@@ -245,7 +252,10 @@ pub fn parse_cg_search(json: &str) -> Vec<(String, String, String, Option<String
                         c.get("id")?.as_str()?.to_string(),
                         c.get("symbol")?.as_str()?.to_uppercase(),
                         c.get("name")?.as_str()?.to_string(),
-                        c.get("large").or_else(|| c.get("thumb")).and_then(Value::as_str).map(str::to_string),
+                        c.get("large")
+                            .or_else(|| c.get("thumb"))
+                            .and_then(Value::as_str)
+                            .map(str::to_string),
                     ))
                 })
                 .collect()
@@ -311,7 +321,11 @@ pub fn parse_crypto(json: &str) -> Vec<Quote> {
             .and_then(Value::as_str)
             .unwrap_or(id)
             .to_uppercase();
-        let name = c.get("name").and_then(Value::as_str).unwrap_or(id).to_string();
+        let name = c
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or(id)
+            .to_string();
         let change = c
             .get("price_change_percentage_24h")
             .and_then(Value::as_f64)
@@ -324,7 +338,10 @@ pub fn parse_crypto(json: &str) -> Vec<Quote> {
             }
         }
         if let Some(v) = c.get("last_updated").and_then(Value::as_str) {
-            info.push(("Updated (UTC)".into(), v.replace('T', " ").trim_end_matches('Z').into()));
+            info.push((
+                "Updated (UTC)".into(),
+                v.replace('T', " ").trim_end_matches('Z').into(),
+            ));
         }
         out.push(Quote {
             id: id.into(),

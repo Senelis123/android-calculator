@@ -439,3 +439,46 @@ Enter up to 60 numbers to plot. For example: 4 8 6 10.	Įvesk iki 60 skaičių d
 Drag across the chart. Shows the nearest recorded sample, not every trade.	Tempk per diagramą. Rodomas artimiausias užfiksuotas taškas, ne kiekvienas sandoris.	Velc pa diagrammu. Rāda tuvāko ierakstīto paraugu, ne katru darījumu.	Przeciągnij po wykresie. Pokazuje najbliższą zarejestrowaną próbkę, nie każdą transakcję.	Über das Diagramm ziehen. Zeigt den nächsten aufgezeichneten Wert, nicht jeden Handel.	Тяни по графику. Показывается ближайшая записанная точка, не каждая сделка.	Тягни по графіку. Показується найближча записана точка, не кожна угода.
 Create formulas with named variables: width*height, mass*speed^2/2. Use explicit * for multiplication. sin, cos, sqrt and pi are supported. Angles use DEG.	Kurk formules su kintamaisiais: width*height, mass*speed^2/2. Daugybai rašyk *. Veikia sin, cos, sqrt ir pi. Kampai matuojami DEG.	Veido formulas ar mainīgajiem: width*height, mass*speed^2/2. Reizināšanai raksti *. Darbojas sin, cos, sqrt un pi. Leņķi izmanto DEG.	Twórz wzory ze zmiennymi: width*height, mass*speed^2/2. Mnożenie zapisuj *. Działają sin, cos, sqrt i pi. Kąty w DEG.	Formeln mit Variablen erstellen: width*height, mass*speed^2/2. Für Multiplikation * schreiben. sin, cos, sqrt und pi werden unterstützt. Winkel in DEG.	Создавай формулы с переменными: width*height, mass*speed^2/2. Для умножения пиши *. Работают sin, cos, sqrt и pi. Углы в DEG.	Створюй формули зі змінними: width*height, mass*speed^2/2. Для множення пиши *. Працюють sin, cos, sqrt і pi. Кути в DEG.
 Show exact fraction result	Rodyti tikslią trupmeną	Rādīt precīzu daļu	Pokaż dokładny ułamek	Exakten Bruch anzeigen	Показывать точную дробь	Показувати точний дріб
+In the world: {} cryptocurrencies are traded right now, and about {} companies are listed on stock exchanges (WFE).	Pasaulyje: dabar prekiaujama {} kriptovaliutų, o akcijų biržose listinguojama apie {} įmonių (WFE).					
+About {} companies are listed on stock exchanges worldwide (WFE).	Pasaulio akcijų biržose listinguojama apie {} įmonių (WFE).					
+Search any stock or crypto (e.g. Nestle, BMW, SOL)	Ieškokite bet kurios akcijos ar kriptovaliutos (pvz. Nestle, BMW, SOL)					
+Search results	Paieškos rezultatai					
+Price alert: {}	Kainos perspėjimas: {}					
+Your portfolio	Jūsų portfelis					
+Total value	Bendra vertė					
+Tap the total to switch EUR/USD. Set amounts on an asset's page (star it first).	Palieskite sumą, kad perjungtumėte EUR/USD. Kiekiai nustatomi turto puslapyje (pirmiau pažymėkite žvaigždute).					
+Favorites	Mėgstamiausi					
+Default	Numatytasis					
+Gainers	Kylantys					
+Losers	Krintantys					
+Searching…	Ieškoma…					
+Nothing found. Try a ticker (AAPL, BTC-USD) or a company name.	Nieko nerasta. Bandykite trumpinį (AAPL, BTC-USD) arba įmonės pavadinimą.					
+Could not load this asset. Try another one.	Nepavyko įkelti šio turto. Bandykite kitą.					
+Added to favorites	Pridėta prie mėgstamiausių					
+Removed from favorites	Pašalinta iš mėgstamiausių					
+How much of it do you hold? (number, 0 = nothing)	Kiek jo turite? (skaičius, 0 = neturiu)					
+Price alert: >price triggers above, <price below	Kainos perspėjimas: >kaina suveikia pakilus, <kaina nukritus					
+How much can I buy: amount in the quote currency	Kiek galiu nupirkti: suma kotiruotės valiuta					
+Enter a number, e.g. 0.5	Įveskite skaičių, pvz. 0.5					
+Enter a number, e.g. 1000	Įveskite skaičių, pvz. 1000					
+Alert set	Perspėjimas nustatytas					
+Your holding	Jūsų pozicija					
+Alerts: {}	Perspėjimai: {}					
+☆ Star	☆ Žymėti					
+★ Favorite	★ Mėgstamiausia					
+Held: {}	Turima: {}					
+How much can I buy	Kiek galiu nupirkti					
+Price alert	Kainos perspėjimas					
+Compare: off	Palyginti: išjungta					
+No history received for the comparison.	Palyginimo istorijos negauta.					
+Understood by the on-device AI (Needle 2, offline), calculated by the app. Check that the expression matches the problem.	Suprata įrenginyje esantis AI (Needle 2, be interneto), paskaičiavo programa. Patikrinkite, ar reiškinys atitinka uždavinį.					
+Steps	Žingsniai					
+Ask a follow-up	Užduokite papildomą klausimą					
+e.g. and if the discount was 30%?	pvz. o jei nuolaida būtų 30%?					
+Thinking…	Galvojama…					
+On-device AI	AI įrenginyje					
+Needle 2 (45M) is built in and ready: problems are understood on the phone, nothing is sent to the internet.	Needle 2 (45M) įdiegtas ir paruoštas: uždaviniai suprantami telefone, niekas nesiunčiama į internetą.					
+The built-in AI model did not load on this device; the offline reader is used.	Įtaisytasis AI modelis šiame įrenginyje neįsikėlė; naudojamas autonominis skaitytuvas.					
+Solve as a word problem (on-device AI)	Išspręsti kaip tekstinį uždavinį (AI įrenginyje)					
+Price alert triggered!	Kainos perspėjimas suveikė!					
+Set amount	Nustatyti kiekį					

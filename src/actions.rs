@@ -747,7 +747,7 @@ impl App {
 }
 
 /// Sort order for the market list: 0 default, 1 gainers, 2 losers, 3 A-Z.
-pub fn sort_quotes(qs: &mut Vec<Quote>, mode: usize) {
+pub fn sort_quotes(qs: &mut [Quote], mode: usize) {
     match mode {
         1 => qs.sort_by(|a, b| {
             b.change_pct
