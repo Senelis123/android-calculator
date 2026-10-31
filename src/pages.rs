@@ -1326,13 +1326,15 @@ impl App {
                 if !self.market_results.is_empty() {
                     heading(out, &mut y, crate::i18n::t("Search results"));
                     for (i, r) in self.market_results.iter().enumerate() {
-                        row(
-                            out,
-                            &mut y,
-                            &format!("{}  {}", r.symbol, r.name),
-                            &format!("{} • {}", r.kind, r.exchange),
-                            Action::MarketSearchOpen(i),
-                        );
+                        let mut label = format!("{}  {}", r.symbol, r.name);
+                        if label.chars().count() > 26 {
+                            label = label.chars().take(24).collect::<String>() + "…";
+                        }
+                        let rr = Rect::new(x, y, w, 56.0 * d);
+                        out.push(W::Button { r: rr, label: String::new(), px: 0.0, kind: Kind::Row, action: Action::MarketSearchOpen(i) });
+                        out.push(W::Text { r: Rect::new(rr.x + 12.0 * d, rr.y + 7.0 * d, rr.w - 24.0 * d, 22.0 * d), text: label, px: 14.0 * d, bold: false, c: t.text, align: 0, wrap: false });
+                        out.push(W::Text { r: Rect::new(rr.x + 12.0 * d, rr.y + 30.0 * d, rr.w - 24.0 * d, 18.0 * d), text: format!("{} • {}", r.kind, r.exchange), px: 12.0 * d, bold: false, c: t.dim, align: 0, wrap: false });
+                        y += 60.0 * d;
                     }
                 }
 
