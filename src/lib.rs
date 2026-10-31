@@ -16,6 +16,9 @@ mod android;
 #[cfg(target_os = "android")]
 mod addon;
 pub mod word;
+pub mod needle;
+pub mod portfolio;
+pub mod ai_steps;
 pub mod learning;
 pub mod games;
 pub mod prog;
