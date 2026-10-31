@@ -1155,7 +1155,7 @@ impl App {
                 if !self.ask_status.is_empty() {
                     para(out, &mut y, &self.ask_status.clone(), 14.0 * d);
                 }
-                if let Some((e, a, nano)) = self.ask_out.clone() {
+                if let Some((e, a, solver)) = self.ask_out.clone() {
                     heading(out, &mut y, crate::i18n::t("Result"));
                     let rr = Rect::new(x, y, w, 40.0 * d);
                     out.push(W::Text {
@@ -1181,13 +1181,21 @@ impl App {
                     para(
                         out,
                         &mut y,
-                        if nano {
-                            crate::i18n::t("Understood by Gemini Nano on this phone, calculated by the app. Check that the expression matches the problem.")
-                        } else {
-                            crate::i18n::t("Understood offline by the app. Check that the expression matches the problem.")
+                        match solver {
+                            2 => crate::i18n::t("Understood by the on-device AI (Needle 2, offline), calculated by the app. Check that the expression matches the problem."),
+                            1 => crate::i18n::t("Understood by Gemini Nano on this phone, calculated by the app. Check that the expression matches the problem."),
+                            _ => crate::i18n::t("Understood offline by the app. Check that the expression matches the problem."),
                         },
                         13.0 * d,
                     );
+                    // step-by-step solution
+                    let steps = crate::ai_steps::steps(&e.replace('×', "*").replace('÷', "/"));
+                    if steps.len() > 1 {
+                        heading(out, &mut y, crate::i18n::t("Steps"));
+                        for (i, st) in steps.iter().enumerate() {
+                            para(out, &mut y, &format!("{}. {}", i + 1, st), 13.0 * d);
+                        }
+                    }
                     row(
                         out,
                         &mut y,
@@ -1195,7 +1203,47 @@ impl App {
                         "›",
                         Action::Set("ask_open"),
                     );
+                    // follow-up question (keeps the AI conversation)
+                    if solver == 2 {
+                        heading(out, &mut y, crate::i18n::t("Ask a follow-up"));
+                        let ftyping = self.text_target.map(|t| t.0 == 9).unwrap_or(false);
+                        let fr = Rect::new(x, y, w, 48.0 * d);
+                        out.push(W::Button {
+                            r: fr,
+                            label: String::new(),
+                            px: 0.0,
+                            kind: if ftyping { Kind::ChipOn } else { Kind::Row },
+                            action: if ftyping { Action::EndText } else { Action::StartText(9, 0) },
+                        });
+                        let ft = if self.follow_text.is_empty() && !ftyping {
+                            format!("{}…", crate::i18n::t("e.g. and if the discount was 30%?"))
+                        } else {
+                            format!("{}{}", self.follow_text, if ftyping { "|" } else { "" })
+                        };
+                        out.push(W::Text {
+                            r: fr.inset(12.0 * d, 0.0 * d),
+                            text: ft,
+                            px: 15.0 * d,
+                            bold: false,
+                            c: if ftyping { t.chip_on_text } else { t.dim },
+                            align: 0,
+                            wrap: false,
+                        });
+                        y += 54.0 * d;
+                        chips(
+                            out,
+                            &mut y,
+                            &[(crate::i18n::t("Ask").into(), Action::Set("ask_follow"), false)],
+                        );
+                    }
                 }
+                heading(out, &mut y, crate::i18n::t("On-device AI"));
+                let needle_status = if crate::needle::status() == "ready" {
+                    crate::i18n::t("Needle 2 (45M) is built in and ready: problems are understood on the phone, nothing is sent to the internet.")
+                } else {
+                    crate::i18n::t("The built-in AI model did not load on this device; the offline reader is used.")
+                };
+                para(out, &mut y, needle_status, 13.0 * d);
                 heading(out, &mut y, "Gemini Nano");
                 let ns = match self.nano.as_str() {
                     "available" => crate::i18n::t("Ready on this phone. Problems are understood on the phone, nothing is sent to the internet."),
@@ -1227,6 +1275,153 @@ impl App {
                         ),
                     ],
                 );
+                // how much of it exists in the world
+                let (cryptos_live, _) = self.global_stats.unwrap_or((0, 0));
+                let world = if cryptos_live > 0 {
+                    crate::i18n::tf(
+                        "In the world: {} cryptocurrencies are traded right now, and about {} companies are listed on stock exchanges (WFE).",
+                        &[&crate::expr::display_num(cryptos_live as f64), &crate::expr::display_num(crate::portfolio::STOCKS_WORLDWIDE as f64)],
+                    )
+                } else {
+                    crate::i18n::tf(
+                        "About {} companies are listed on stock exchanges worldwide (WFE).",
+                        &[&crate::expr::display_num(crate::portfolio::STOCKS_WORLDWIDE as f64)],
+                    )
+                };
+                para(out, &mut y, &world, 11.0 * d);
+
+                // search anything in the world
+                let typing = self.text_target.map(|t| t.0 == 8).unwrap_or(false);
+                let tr = Rect::new(x, y, w, 48.0 * d);
+                out.push(W::Button {
+                    r: tr,
+                    label: String::new(),
+                    px: 0.0,
+                    kind: if typing { Kind::ChipOn } else { Kind::Row },
+                    action: if typing { Action::EndText } else { Action::StartText(8, 0) },
+                });
+                let tt = if self.market_search.is_empty() && !typing {
+                    format!("{}…", crate::i18n::t("Search any stock or crypto (e.g. Nestle, BMW, SOL)"))
+                } else {
+                    format!("{}{}", self.market_search, if typing { "|" } else { "" })
+                };
+                out.push(W::Text {
+                    r: tr.inset(12.0 * d, 0.0 * d),
+                    text: tt,
+                    px: 15.0 * d,
+                    bold: false,
+                    c: if typing { t.chip_on_text } else { t.dim },
+                    align: 0,
+                    wrap: false,
+                });
+                y += 54.0 * d;
+                chips(
+                    out,
+                    &mut y,
+                    &[
+                        (crate::i18n::t("Search").into(), Action::Set("msearch_go"), false),
+                        (crate::i18n::t("Clear").into(), Action::Set("msearch_clear"), false),
+                    ],
+                );
+                if !self.market_results.is_empty() {
+                    heading(out, &mut y, crate::i18n::t("Search results"));
+                    for (i, r) in self.market_results.iter().enumerate() {
+                        row(
+                            out,
+                            &mut y,
+                            &format!("{}  {}", r.symbol, r.name),
+                            &format!("{} • {}", r.kind, r.exchange),
+                            Action::MarketSearchOpen(i),
+                        );
+                    }
+                }
+
+                // triggered price alerts
+                for h in &self.alert_hits {
+                    para(out, &mut y, &crate::i18n::tf("Price alert: {}", &[h]), 13.0 * d);
+                }
+
+                // portfolio total (amounts set on starred assets)
+                let usd_per_eur = self
+                    .s
+                    .rates
+                    .as_ref()
+                    .and_then(|r| r.rates.iter().find(|(c, _)| c == "USD").map(|(_, v)| *v))
+                    .unwrap_or(1.15);
+                let mut items: Vec<(f64, f64, bool)> = vec![];
+                for f in &self.s.fav_markets {
+                    if f.amount > 0.0 {
+                        let q = self
+                            .fav_quotes
+                            .iter()
+                            .find(|q| q.id == f.id)
+                            .or_else(|| self.market_quotes.iter().find(|q| q.id == f.id));
+                        if let Some(q) = q {
+                            items.push((f.amount, q.price, q.currency == "USD"));
+                        }
+                    }
+                }
+                if !items.is_empty() {
+                    let total = crate::portfolio::total_eur(&items, usd_per_eur);
+                    let (shown, cur) = if self.s.portfolio_usd {
+                        (total * usd_per_eur, "USD")
+                    } else {
+                        (total, "EUR")
+                    };
+                    heading(out, &mut y, crate::i18n::t("Your portfolio"));
+                    row(
+                        out,
+                        &mut y,
+                        crate::i18n::t("Total value"),
+                        &format!("{} {}", crate::expr::display_num(shown), cur),
+                        Action::PortfolioToggle,
+                    );
+                    para(
+                        out,
+                        &mut y,
+                        crate::i18n::t("Tap the total to switch EUR/USD. Set amounts on an asset's page (star it first)."),
+                        11.0 * d,
+                    );
+                }
+
+                // favorites on top
+                if !self.s.fav_markets.is_empty() {
+                    heading(out, &mut y, crate::i18n::t("Favorites"));
+                    for (i, q) in self.fav_quotes.iter().enumerate() {
+                        let change = q
+                            .change_pct
+                            .map(|v| format!("{:+.2}%", v))
+                            .unwrap_or_else(|| "—".into());
+                        let amount = crate::portfolio::find(&self.s.fav_markets, &q.id, q.from_search)
+                            .map(|fi| self.s.fav_markets[fi].amount)
+                            .unwrap_or(0.0);
+                        let label = if amount > 0.0 {
+                            format!("{}  {} × {}", q.symbol, crate::expr::display_num(amount), q.name)
+                        } else {
+                            format!("{}  {}", q.symbol, q.name)
+                        };
+                        let rr = Rect::new(x, y, w, 56.0 * d);
+                        out.push(W::Button { r: rr, label: String::new(), px: 0.0, kind: Kind::Row, action: Action::FavOpen(i) });
+                        if self.logos.contains_key(&q.symbol) {
+                            out.push(W::Logo { r: Rect::new(rr.x + 8.0 * d, rr.y + 12.0 * d, 32.0 * d, 32.0 * d), key: q.symbol.clone() });
+                        }
+                        out.push(W::Text { r: Rect::new(rr.x + 48.0 * d, rr.y, rr.w * 0.55, rr.h), text: label, px: 15.0 * d, bold: false, c: t.text, align: 0, wrap: false });
+                        out.push(W::Text { r: Rect::new(rr.x + rr.w * 0.45, rr.y, rr.w * 0.55 - 12.0 * d, rr.h), text: format!("{}  {}", fmt_price(q.price), change), px: 16.0 * d, bold: true, c: t.text, align: 2, wrap: false });
+                        y += 60.0 * d;
+                    }
+                }
+
+                // sorting
+                chips(
+                    out,
+                    &mut y,
+                    &[
+                        (crate::i18n::t("Default").into(), Action::MarketSort(0), self.market_sort == 0),
+                        (crate::i18n::t("Gainers").into(), Action::MarketSort(1), self.market_sort == 1),
+                        (crate::i18n::t("Losers").into(), Action::MarketSort(2), self.market_sort == 2),
+                        (crate::i18n::t("A-Z").into(), Action::MarketSort(3), self.market_sort == 3),
+                    ],
+                );
                 para(out, &mut y, crate::i18n::t("Informational market quotes. Tap a line to see its price history. Prices can be delayed and data providers may change."), 12.0 * d);
                 if !self.market_status.is_empty() {
                     para(out, &mut y, &self.market_status, 12.0 * d);
@@ -1247,13 +1442,15 @@ impl App {
                             .map(|v| format!("{:+.2}%", v))
                             .unwrap_or_else(|| "—".into());
                         let value = format!("{}  {}", fmt_price(q.price), change);
-                        row(
-                            out,
-                            &mut y,
-                            &format!("{}  {}", q.symbol, q.name),
-                            &value,
-                            Action::MarketOpen(qi),
-                        );
+                        let rr = Rect::new(x, y, w, 56.0 * d);
+                        out.push(W::Button { r: rr, label: String::new(), px: 0.0, kind: Kind::Row, action: Action::MarketOpen(qi) });
+                        if self.logos.contains_key(&q.symbol) {
+                            out.push(W::Logo { r: Rect::new(rr.x + 8.0 * d, rr.y + 12.0 * d, 32.0 * d, 32.0 * d), key: q.symbol.clone() });
+                        }
+                        let starred = crate::portfolio::find(&self.s.fav_markets, &q.id, q.from_search || self.market_kind == MarketKind::Stocks).is_some();
+                        out.push(W::Text { r: Rect::new(rr.x + 48.0 * d, rr.y, rr.w * 0.55, rr.h), text: format!("{}{}  {}", if starred { "★ " } else { "" }, q.symbol, q.name), px: 15.0 * d, bold: false, c: t.dim, align: 0, wrap: false });
+                        out.push(W::Text { r: Rect::new(rr.x + rr.w * 0.4, rr.y, rr.w * 0.6 - 12.0 * d, rr.h), text: value, px: 17.0 * d, bold: true, c: t.text, align: 2, wrap: false });
+                        y += 60.0 * d;
                         para(
                             out,
                             &mut y,

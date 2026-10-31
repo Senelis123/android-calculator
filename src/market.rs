@@ -23,6 +23,10 @@ pub struct Quote {
     pub change_pct: Option<f64>,
     pub currency: String,
     pub info: Vec<(String, String)>,
+    /// Logo image URL (CoinGecko image or favicon service); None draws an initials tile.
+    pub logo: Option<String>,
+    /// True when this quote came from the global search (Yahoo pipelines are used for it).
+    pub from_search: bool,
 }
 
 pub const CRYPTOS: &[(&str, &str, &str)] = &[
@@ -64,6 +68,7 @@ pub const RANGES: &[(&str, &str, &str, &str)] = &[
     ("1M", "30", "1mo", "1d"),
     ("3M", "90", "3mo", "1d"),
     ("1Y", "365", "1y", "1d"),
+    ("MAX", "max", "max", "1mo"),
 ];
 
 pub fn history_url(kind: MarketKind, id: &str, range: usize) -> String {
@@ -133,14 +138,145 @@ pub fn parse_history(kind: MarketKind, json: &str) -> Vec<(f64, f64)> {
 }
 
 pub fn crypto_url() -> String {
-    let ids = CRYPTOS
-        .iter()
-        .map(|(id, _, _)| *id)
-        .collect::<Vec<_>>()
-        .join(",");
+    crypto_markets_url(&CRYPTOS.iter().map(|(id, _, _)| *id).collect::<Vec<_>>())
+}
+
+/// CoinGecko /coins/markets for a set of ids: price, 24h change, cap, volume and logo in one call.
+pub fn crypto_markets_url(ids: &[&str]) -> String {
     format!(
-        "https://api.coingecko.com/api/v3/simple/price?ids={ids}&vs_currencies=usd,eur&include_24hr_change=true&include_market_cap=true&include_24hr_vol=true&include_last_updated_at=true"
+        "https://api.coingecko.com/api/v3/coins/markets?vs_currency=eur&ids={}&price_change_percentage=24h",
+        ids.join(",")
     )
+}
+
+/// Live worldwide counts (active coins, exchanges).
+pub fn global_url() -> String {
+    "https://api.coingecko.com/api/v3/global".into()
+}
+
+/// Minimal percent-encoding for a search query.
+pub fn urlencode(q: &str) -> String {
+    let mut out = String::new();
+    for b in q.trim().bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// Yahoo Finance search: any listed asset in the world (stocks, ETFs, crypto, indices, FX).
+pub fn search_url(q: &str) -> String {
+    format!(
+        "https://query1.finance.yahoo.com/v1/finance/search?q={}&quotesCount=12&newsCount=0&listsCount=0",
+        urlencode(q)
+    )
+}
+
+pub fn search_backup_url(q: &str) -> String {
+    format!(
+        "https://query2.finance.yahoo.com/v1/finance/search?q={}&quotesCount=12&newsCount=0&listsCount=0",
+        urlencode(q)
+    )
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SearchResult {
+    pub symbol: String,
+    pub name: String,
+    /// EQUITY, ETF, CRYPTOCURRENCY, INDEX, CURRENCY, MUTUALFUND, ...
+    pub kind: String,
+    pub exchange: String,
+}
+
+pub fn parse_search(json: &str) -> Vec<SearchResult> {
+    let Ok(root): Result<Value, _> = serde_json::from_str(json) else {
+        return vec![];
+    };
+    let mut out = vec![];
+    if let Some(qs) = root.get("quotes").and_then(Value::as_array) {
+        for q in qs {
+            let kind = q.get("quoteType").and_then(Value::as_str).unwrap_or("");
+            if !matches!(
+                kind,
+                "EQUITY" | "ETF" | "CRYPTOCURRENCY" | "INDEX" | "CURRENCY" | "MUTUALFUND"
+            ) {
+                continue;
+            }
+            let Some(symbol) = q.get("symbol").and_then(Value::as_str) else {
+                continue;
+            };
+            let name = q
+                .get("longname")
+                .or_else(|| q.get("shortname"))
+                .and_then(Value::as_str)
+                .unwrap_or(symbol);
+            out.push(SearchResult {
+                symbol: symbol.into(),
+                name: name.into(),
+                kind: kind.into(),
+                exchange: q.get("exchange").and_then(Value::as_str).unwrap_or("").into(),
+            });
+        }
+    }
+    out
+}
+
+/// CoinGecko search: find a coin's id and logo by name/symbol (for searched crypto).
+pub fn cg_search_url(q: &str) -> String {
+    format!("https://api.coingecko.com/api/v3/search?query={}", urlencode(q))
+}
+
+/// (coingecko id, symbol, name, logo url) from /search.
+pub fn parse_cg_search(json: &str) -> Vec<(String, String, String, Option<String>)> {
+    let Ok(root): Result<Value, _> = serde_json::from_str(json) else {
+        return vec![];
+    };
+    root.get("coins")
+        .and_then(Value::as_array)
+        .map(|coins| {
+            coins
+                .iter()
+                .take(5)
+                .filter_map(|c| {
+                    Some((
+                        c.get("id")?.as_str()?.to_string(),
+                        c.get("symbol")?.as_str()?.to_uppercase(),
+                        c.get("name")?.as_str()?.to_string(),
+                        c.get("large").or_else(|| c.get("thumb")).and_then(Value::as_str).map(str::to_string),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Domains of the built-in stock list, for logo lookup via the favicon service.
+fn stock_domain(symbol: &str) -> Option<&'static str> {
+    Some(match symbol {
+        "AAPL" => "apple.com",
+        "MSFT" => "microsoft.com",
+        "NVDA" => "nvidia.com",
+        "GOOGL" => "abc.xyz",
+        "AMZN" => "amazon.com",
+        "TSLA" => "tesla.com",
+        "META" => "meta.com",
+        "NFLX" => "netflix.com",
+        "AMD" => "amd.com",
+        "INTC" => "intel.com",
+        "DIS" => "thewaltdisneycompany.com",
+        "KO" => "coca-colacompany.com",
+        "MCD" => "mcdonalds.com",
+        "NKE" => "nike.com",
+        _ => return None,
+    })
+}
+
+/// Logo URL for a stock: the free Google favicon service on the company's domain.
+pub fn stock_logo_url(symbol: &str) -> Option<String> {
+    stock_domain(symbol).map(|d| format!("https://www.google.com/s2/favicons?domain={d}&sz=128"))
 }
 
 pub fn stock_url(symbol: &str) -> String {
@@ -155,61 +291,52 @@ pub fn parse_crypto(json: &str) -> Vec<Quote> {
     let Ok(root): Result<Value, _> = serde_json::from_str(json) else {
         return vec![];
     };
-    let Some(obj) = root.as_object() else {
+    let Some(arr) = root.as_array() else {
         return vec![];
     };
-    let mut out = Vec::with_capacity(CRYPTOS.len());
-    for (id, symbol, name) in CRYPTOS {
-        let Some(q) = obj.get(*id).and_then(Value::as_object) else {
+    let mut out = Vec::with_capacity(arr.len());
+    for c in arr {
+        let Some(id) = c.get("id").and_then(Value::as_str) else {
             continue;
         };
-        let eur = q
-            .get("eur")
+        let Some(price) = c
+            .get("current_price")
             .and_then(Value::as_f64)
-            .filter(|v| v.is_finite() && *v >= 0.0);
-        let usd = q
-            .get("usd")
-            .and_then(Value::as_f64)
-            .filter(|v| v.is_finite() && *v >= 0.0);
-        let price = eur.or(usd);
-        let change = q
-            .get(if eur.is_some() {
-                "eur_24h_change"
-            } else {
-                "usd_24h_change"
-            })
+            .filter(|v| v.is_finite() && *v >= 0.0)
+        else {
+            continue;
+        };
+        let symbol = c
+            .get("symbol")
+            .and_then(Value::as_str)
+            .unwrap_or(id)
+            .to_uppercase();
+        let name = c.get("name").and_then(Value::as_str).unwrap_or(id).to_string();
+        let change = c
+            .get("price_change_percentage_24h")
             .and_then(Value::as_f64)
             .filter(|v| v.is_finite());
-        if let Some(price) = price {
-            out.push(Quote {
-                id: (*id).into(),
-                symbol: (*symbol).into(),
-                name: (*name).into(),
-                price,
-                change_pct: change,
-                currency: if eur.is_some() { "EUR" } else { "USD" }.into(),
-                info: {
-                    let pre = if eur.is_some() { "eur" } else { "usd" };
-                    let mut a = vec![];
-                    for (label, key) in [
-                        ("Market cap", format!("{pre}_market_cap")),
-                        ("24h volume", format!("{pre}_24h_vol")),
-                    ] {
-                        if let Some(v) = q
-                            .get(&key)
-                            .and_then(Value::as_f64)
-                            .filter(|v| v.is_finite())
-                        {
-                            a.push((label.into(), crate::expr::display_num(v)));
-                        }
-                    }
-                    if let Some(v) = q.get("last_updated_at").and_then(Value::as_f64) {
-                        a.push(("Updated (UTC)".into(), crate::app::fmt_ts(v, true)));
-                    }
-                    a
-                },
-            });
+        let logo = c.get("image").and_then(Value::as_str).map(str::to_string);
+        let mut info = vec![];
+        for (label, key) in [("Market cap", "market_cap"), ("24h volume", "total_volume")] {
+            if let Some(v) = c.get(key).and_then(Value::as_f64).filter(|v| v.is_finite()) {
+                info.push((label.into(), crate::expr::display_num(v)));
+            }
         }
+        if let Some(v) = c.get("last_updated").and_then(Value::as_str) {
+            info.push(("Updated (UTC)".into(), v.replace('T', " ").trim_end_matches('Z').into()));
+        }
+        out.push(Quote {
+            id: id.into(),
+            symbol,
+            name,
+            price,
+            change_pct: change,
+            currency: "EUR".into(),
+            info,
+            logo,
+            from_search: false,
+        });
     }
     out
 }
@@ -250,6 +377,7 @@ pub fn parse_stock(json: &str, fallback_symbol: &str) -> Option<Quote> {
         .and_then(|prev| (prev.is_finite() && prev > 0.0).then_some((price / prev - 1.0) * 100.0));
     let symbol = meta.symbol.unwrap_or_else(|| fallback_symbol.to_string());
     let name = meta.short_name.unwrap_or_else(|| symbol.clone());
+    let logo = stock_logo_url(&symbol);
     Some(Quote {
         id: fallback_symbol.to_string(),
         symbol,
@@ -287,6 +415,8 @@ pub fn parse_stock(json: &str, fallback_symbol: &str) -> Option<Quote> {
             }
             a
         },
+        logo,
+        from_search: false,
     })
 }
 
@@ -295,17 +425,37 @@ mod tests {
     use super::*;
     #[test]
     fn crypto_parser() {
-        let j = r#"{"bitcoin":{"eur":55000.0,"eur_24h_change":1.25}}"#;
+        let j = r#"[{"id":"bitcoin","symbol":"btc","name":"Bitcoin","image":"https://img/btc.png","current_price":55000.0,"price_change_percentage_24h":1.25,"market_cap":1e12,"total_volume":3e10,"last_updated":"2026-10-31T18:00:00.000Z"}]"#;
         let q = parse_crypto(j);
         assert_eq!(q[0].symbol, "BTC");
         assert_eq!(q[0].price, 55000.0);
         assert_eq!(q[0].change_pct, Some(1.25));
+        assert_eq!(q[0].currency, "EUR");
+        assert_eq!(q[0].logo.as_deref(), Some("https://img/btc.png"));
+        assert!(!q[0].from_search);
     }
     #[test]
-    fn crypto_usd_fallback_is_labeled_usd() {
-        let q = parse_crypto(r#"{"bitcoin":{"usd":85000.0,"usd_24h_change":2.0}}"#);
-        assert_eq!(q[0].currency, "USD");
-        assert_eq!(q[0].change_pct, Some(2.0));
+    fn search_parser() {
+        let j = r#"{"quotes":[{"symbol":"NESN.SW","quoteType":"EQUITY","shortname":"Nestle SA","exchange":"SWX"},{"symbol":"BTC-USD","quoteType":"CRYPTOCURRENCY","longname":"Bitcoin USD","exchange":"CCC"},{"symbol":"X1","quoteType":"OPTION","shortname":"skip me"}]}"#;
+        let r = parse_search(j);
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0].symbol, "NESN.SW");
+        assert_eq!(r[0].name, "Nestle SA");
+        assert_eq!(r[1].kind, "CRYPTOCURRENCY");
+        assert_eq!(urlencode("novo nordisk"), "novo%20nordisk");
+    }
+    #[test]
+    fn cg_search_parser() {
+        let j = r#"{"coins":[{"id":"solana","symbol":"sol","name":"Solana","large":"https://img/sol.png"}]}"#;
+        let r = parse_cg_search(j);
+        assert_eq!(r[0].0, "solana");
+        assert_eq!(r[0].1, "SOL");
+        assert_eq!(r[0].3.as_deref(), Some("https://img/sol.png"));
+    }
+    #[test]
+    fn stock_logos() {
+        assert!(stock_logo_url("AAPL").unwrap().contains("apple.com"));
+        assert!(stock_logo_url("UNKNOWN").is_none());
     }
     #[test]
     fn invalid_stock_price_is_not_shown() {

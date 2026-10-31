@@ -2,7 +2,7 @@
 
 use crate::app::{self, Action, App, Effect, GalleryItem, PhotoState, Saved, Screen, PHOTO_SRC_W};
 use crate::draw::{Canvas, Fonts};
-use crate::update::android::{clear, http_get, Updater, R};
+use crate::update::android::{clear, http_get, http_get_bytes, Updater, R};
 use crate::update::UpdateState;
 use android_activity::input::{InputEvent, KeyAction, Keycode, MotionAction};
 use android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent};
@@ -15,7 +15,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 enum Msg {
-    Ask(Option<(String, bool)>),
+    Ask(Option<(String, u8)>),
+    MSearch(Vec<crate::market::SearchResult>),
+    MQuote(Option<crate::market::Quote>),
+    FavQuotes(Vec<crate::market::Quote>),
+    Global(Option<(u64, u64)>),
+    Logo(String, Option<image::RgbImage>),
+    CmpPts(String, Vec<(f64, f64)>),
     Nano(String),
     RateHist(String, String, Vec<(String, f64)>),
     Rates(Option<crate::convert::Rates>),
@@ -395,18 +401,202 @@ fn effect(
             ))
         })),
         Effect::Solve(text, use_nano) => spawn(Box::new(move || {
+            // 1. Needle 2: the on-device AI model (fully offline).
+            if let Some((e, _conf)) = crate::needle::solve(&text, true) {
+                return Some(Msg::Ask(Some((e, 2))));
+            }
+            // 2. Gemini Nano on phones that have it.
             if use_nano {
                 let prompt = format!("Convert this math word problem into ONE arithmetic expression. Use only numbers, + - * / ^ ( ) and sqrt(). Reply with the expression only, no words.\nProblem: {text}");
                 if let Some(e) = crate::addon::call(j, "nano", &format!("ask\t{prompt}"))
                     .and_then(|a| crate::expr::expr_from_model(&a))
                 {
-                    return Some(Msg::Ask(Some((e, true))));
+                    return Some(Msg::Ask(Some((e, 1))));
                 }
             }
+            // 3. The built-in rule-based reader.
             Some(Msg::Ask(
-                crate::expr::text_to_expr(&text).map(|e| (e, false)),
+                crate::expr::text_to_expr(&text).map(|e| (e, 0)),
             ))
         })),
+        Effect::SolveFollow(text) => spawn(Box::new(move || {
+            // Follow-up question: Needle keeps the conversation from the last solution.
+            if let Some((e, _conf)) = crate::needle::solve(&text, false) {
+                return Some(Msg::Ask(Some((e, 2))));
+            }
+            Some(Msg::Ask(
+                crate::expr::text_to_expr(&text).map(|e| (e, 0)),
+            ))
+        })),
+        Effect::SearchMarkets(q) => {
+            let q2 = q.clone();
+            spawn(Box::new(move || {
+                let first = j
+                    .run(|env, _| http_get(env, &crate::market::search_url(&q2)))
+                    .flatten()
+                    .map(|b| crate::market::parse_search(&b))
+                    .unwrap_or_default();
+                let results = if first.is_empty() {
+                    j.run(|env, _| http_get(env, &crate::market::search_backup_url(&q2)))
+                        .flatten()
+                        .map(|b| crate::market::parse_search(&b))
+                        .unwrap_or_default()
+                } else {
+                    first
+                };
+                Some(Msg::MSearch(results))
+            }));
+        }
+        Effect::FetchQuote(symbol) => {
+            let sym = symbol.clone();
+            spawn(Box::new(move || {
+                let quote = j
+                    .run(|env, _| http_get(env, &crate::market::stock_url(&sym)))
+                    .flatten()
+                    .and_then(|b| crate::market::parse_stock(&b, &sym))
+                    .or_else(|| {
+                        j.run(|env, _| http_get(env, &crate::market::stock_backup_url(&sym)))
+                            .flatten()
+                            .and_then(|b| crate::market::parse_stock(&b, &sym))
+                    });
+                let mut quote = quote;
+                // For crypto symbols (BTC-USD) also grab the real logo from CoinGecko.
+                if let Some(q) = quote.as_mut() {
+                    q.from_search = true;
+                    if q.logo.is_none() && sym.ends_with("-USD") {
+                        let cg = sym.trim_end_matches("-USD");
+                        if let Some(body) = j
+                            .run(|env, _| http_get(env, &crate::market::cg_search_url(cg)))
+                            .flatten()
+                        {
+                            let hits = crate::market::parse_cg_search(&body);
+                            if let Some((_, _, _, logo)) = hits.into_iter().next() {
+                                q.logo = logo;
+                            }
+                        }
+                    }
+                }
+                Some(Msg::MQuote(quote))
+            }));
+        }
+        Effect::FetchFavorites => {
+            let favs = app.s.fav_markets.clone();
+            if favs.is_empty() {
+                app.fav_quotes.clear();
+            } else {
+                spawn(Box::new(move || {
+                    let mut out: Vec<crate::market::Quote> = vec![];
+                    let cg_ids: Vec<&str> = favs.iter().filter(|f| !f.yahoo).map(|f| f.id.as_str()).collect();
+                    if !cg_ids.is_empty() {
+                        if let Some(body) = j
+                            .run(|env, _| http_get(env, &crate::market::crypto_markets_url(&cg_ids)))
+                            .flatten()
+                        {
+                            out.extend(crate::market::parse_crypto(&body));
+                        }
+                    }
+                    for f in favs.iter().filter(|f| f.yahoo) {
+                        let q = j
+                            .run(|env, _| http_get(env, &crate::market::stock_url(&f.id)))
+                            .flatten()
+                            .and_then(|b| crate::market::parse_stock(&b, &f.id))
+                            .or_else(|| {
+                                j.run(|env, _| http_get(env, &crate::market::stock_backup_url(&f.id)))
+                                    .flatten()
+                                    .and_then(|b| crate::market::parse_stock(&b, &f.id))
+                            });
+                        if let Some(mut q) = q {
+                            q.from_search = true;
+                            if q.logo.is_none() {
+                                q.logo = f.logo.clone();
+                            }
+                            out.push(q);
+                        }
+                    }
+                    Some(Msg::FavQuotes(out))
+                }));
+            }
+        }
+        Effect::FetchGlobal => spawn(Box::new(move || {
+            let g = j
+                .run(|env, _| http_get(env, &crate::market::global_url()))
+                .flatten()
+                .and_then(|b| crate::portfolio::parse_global(&b));
+            Some(Msg::Global(g))
+        })),
+        Effect::FetchCompare(id, yahoo, range) => {
+            let label = id.clone();
+            spawn(Box::new(move || {
+                let kind = if yahoo {
+                    crate::market::MarketKind::Stocks
+                } else {
+                    crate::market::MarketKind::Crypto
+                };
+                let pts = j
+                    .run(|env, _| http_get(env, &crate::market::history_url(kind, &label, range)))
+                    .flatten()
+                    .map(|b| crate::market::parse_history(kind, &b))
+                    .unwrap_or_default();
+                Some(Msg::CmpPts(label, pts))
+            }));
+        }
+        Effect::FetchLogos(list) => {
+            for (key, url) in list {
+                if app.logos.contains_key(&key) {
+                    continue;
+                }
+                let dir = data.join("logos");
+                let _ = std::fs::create_dir_all(&dir);
+                let path = dir.join(format!("{}.png", key.replace(|c: char| !c.is_alphanumeric(), "_")));
+                if let Ok(bytes) = std::fs::read(&path) {
+                    if let Ok(img) = image::load_from_memory(&bytes) {
+                        app.logos.insert(key.clone(), img.to_rgb8());
+                        continue;
+                    }
+                }
+                let j2 = j;
+                let key2 = key.clone();
+                let tx2 = tx.clone();
+                std::thread::spawn(move || {
+                    let img = j2
+                        .run(|env, _| http_get_bytes(env, &url))
+                        .flatten()
+                        .and_then(|bytes| {
+                            image::load_from_memory(&bytes)
+                                .ok()
+                                .map(|i| (bytes, i.to_rgb8()))
+                        });
+                    if let Some((bytes, rgb)) = img {
+                        let _ = std::fs::write(&path, &bytes);
+                        let _ = tx2.send(Msg::Logo(key2, Some(rgb)));
+                    } else {
+                        let _ = tx2.send(Msg::Logo(key2, None));
+                    }
+                });
+            }
+        }
+        Effect::WidgetSync => {
+            let mut items: Vec<serde_json::Value> = vec![];
+            for f in &app.s.fav_markets {
+                let q = app
+                    .fav_quotes
+                    .iter()
+                    .find(|q| q.id == f.id)
+                    .or_else(|| app.market_quotes.iter().find(|q| q.id == f.id));
+                if let Some(q) = q {
+                    items.push(serde_json::json!({
+                        "symbol": q.symbol,
+                        "price": q.price,
+                        "currency": q.currency,
+                        "change_pct": q.change_pct,
+                    }));
+                } else {
+                    items.push(serde_json::json!({"symbol": f.symbol, "price": null}));
+                }
+            }
+            let js = serde_json::json!({"updated": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0), "items": items});
+            let _ = std::fs::write(data.join("markets_widget.json"), js.to_string());
+        }
         Effect::Click => {
             j.run(|env, act| {
                 let a = service(env, act, "audio")?;
@@ -1014,6 +1204,26 @@ fn android_main(a: AndroidApp) {
                 },
                 Msg::Markets(kind, quotes) => {
                     app.market_kind = kind;
+                    let mut quotes = quotes;
+                    crate::app::actions::sort_quotes(&mut quotes, app.market_sort);
+                    let want_logos: Vec<(String, String)> = quotes
+                        .iter()
+                        .filter_map(|q| q.logo.clone().map(|u| (q.symbol.clone(), u)))
+                        .filter(|(k, _)| !app.logos.contains_key(k))
+                        .collect();
+                    if !want_logos.is_empty() {
+                        fx.push(Effect::FetchLogos(want_logos));
+                    }
+                    let hits = crate::portfolio::triggered(&app.s.alerts, &|id, _| {
+                        quotes.iter().find(|q| q.id == id).map(|q| q.price)
+                    });
+                    for a in hits {
+                        app.alert_hits.push(format!("{}: {} {}", a.symbol, if a.above { ">=" } else { "<=" }, crate::expr::display_num(a.target)));
+                    }
+                    if !app.alert_hits.is_empty() {
+                        app.toast = Some(crate::i18n::t("Price alert triggered!").into());
+                    }
+                    fx.push(Effect::WidgetSync);
                     if quotes.is_empty() {
                         app.market_quotes.clear();
                         app.market_status =
@@ -1049,8 +1259,67 @@ fn android_main(a: AndroidApp) {
                 Msg::Photo(p) => app.photo = p,
                 Msg::Paste(t) => app.paste(&t),
                 Msg::Toast(t) => app.toast = Some(t),
-                Msg::Ask(r) => app.ask_result(r),
+                Msg::Ask(r) => {
+                    app.ask_status.clear();
+                    app.ask_result(r);
+                }
                 Msg::Nano(n) => app.nano = n,
+                Msg::MSearch(results) => {
+                    if results.is_empty() {
+                        app.market_status = crate::i18n::t("Nothing found. Try a ticker (AAPL, BTC-USD) or a company name.").into();
+                    } else {
+                        app.market_status.clear();
+                    }
+                    app.market_results = results;
+                }
+                Msg::MQuote(q) => match q {
+                    Some(mut q) => {
+                        q.from_search = true;
+                        let mut fx2 = vec![];
+                        app.open_market_detail(q, &mut fx2);
+                        fx.extend(fx2);
+                    }
+                    None => {
+                        app.market_status = crate::i18n::t("Could not load this asset. Try another one.").into();
+                    }
+                },
+                Msg::FavQuotes(quotes) => {
+                    app.fav_quotes = quotes;
+                    fx.push(Effect::WidgetSync);
+                    let hits = crate::portfolio::triggered(&app.s.alerts, &|id, yahoo| {
+                        app.fav_quotes
+                            .iter()
+                            .find(|q| q.id == id && (q.from_search || app.market_kind == crate::market::MarketKind::Stocks) == yahoo)
+                            .map(|q| q.price)
+                    });
+                    for a in hits {
+                        app.alert_hits.push(format!(
+                            "{}: {} {}",
+                            a.symbol,
+                            if a.above { ">=" } else { "<=" },
+                            crate::expr::display_num(a.target)
+                        ));
+                    }
+                    app.s.alerts.retain(|a| {
+                        !app.alert_hits.iter().any(|h| h.starts_with(&format!("{}:", a.symbol)))
+                    });
+                    if !app.alert_hits.is_empty() {
+                        app.toast = Some(crate::i18n::t("Price alert triggered!").into());
+                    }
+                }
+                Msg::Global(g) => app.global_stats = g,
+                Msg::Logo(key, img) => {
+                    if let Some(img) = img {
+                        app.logos.insert(key, img);
+                    }
+                }
+                Msg::CmpPts(label, pts) => {
+                    if pts.len() >= 2 {
+                        app.market_cmp = Some((label, pts));
+                    } else {
+                        app.toast = Some(crate::i18n::t("No history received for the comparison.").into());
+                    }
+                }
             }
         }
         let banner = match &*updater.state.lock().unwrap() {

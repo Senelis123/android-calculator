@@ -82,6 +82,9 @@ pub struct Saved {
     pub quiz_best_ext: [usize; 2], // physics, geometry
     pub quiz_streak_best: usize,
     pub custom_accent: u32, // 0xRRGGBB, used when accent == 7
+    pub fav_markets: Vec<crate::portfolio::FavMarket>, // starred stocks/crypto
+    pub alerts: Vec<crate::portfolio::Alert>,         // price alerts
+    pub portfolio_usd: bool,                          // portfolio total in USD instead of EUR
 }
 
 impl Default for Saved {
@@ -128,6 +131,9 @@ impl Default for Saved {
             quiz_best_ext: [0; 2],
             quiz_streak_best: 0,
             custom_accent: 0x1E6FD9,
+            fav_markets: vec![],
+            alerts: vec![],
+            portfolio_usd: false,
         }
     }
 }
@@ -231,6 +237,12 @@ pub enum Action {
     MarketRefresh,
     MarketOpen(usize),
     MarketRange(usize),
+    MarketSort(usize),
+    MarketStar,
+    MarketCompare(usize),
+    MarketSearchOpen(usize),
+    FavOpen(usize),
+    PortfolioToggle,
     QuizMode(usize),
     QuizAnswer(usize),
     FormulaOpen(usize),
@@ -274,6 +286,14 @@ pub enum Effect {
     FetchRateHistory,
     FetchMarkets(MarketKind),
     FetchMarketHistory(MarketKind, String, usize),
+    SearchMarkets(String),
+    FetchQuote(String),
+    FetchFavorites,
+    FetchGlobal,
+    FetchLogos(Vec<(String, String)>),
+    FetchCompare(String, bool, usize),
+    WidgetSync,
+    SolveFollow(String),
     CheckUpdate,
     UpdateTap,
     TakePhoto,
@@ -328,7 +348,7 @@ pub struct App {
     pub text_target: Option<(u8, usize)>, // (0 = history search, 1 = note for entry)
     pub search: String,
     pub ask_text: String,
-    pub ask_out: Option<(String, String, bool)>, // expression, answer, solved by Gemini Nano
+    pub ask_out: Option<(String, String, u8)>, // expression, answer, solver: 0 rules, 1 Nano, 2 Needle
     pub ask_status: String,
     pub nano: String, // "available", "downloadable", "downloading", "unavailable", "" = unknown
     pub restore_pending: bool,
@@ -344,6 +364,16 @@ pub struct App {
     pub market_range: usize,
     pub market_hist: Vec<(f64, f64)>,
     pub market_hist_status: String,
+    pub market_results: Vec<crate::market::SearchResult>,
+    pub market_search: String,
+    pub market_sort: usize, // 0 default, 1 gainers, 2 losers, 3 A-Z
+    pub market_cmp: Option<(String, Vec<(f64, f64)>)>,
+    pub fav_quotes: Vec<Quote>,
+    pub logos: std::collections::HashMap<String, image::RgbImage>,
+    pub global_stats: Option<(u64, u64)>,
+    pub alert_hits: Vec<String>,
+    pub follow_text: String,
+    pub buy_result: String,
     /// System bar / cutout insets in pixels: left, top, right, bottom.
     pub insets: [f32; 4],
     pub elem_sel: usize,
@@ -444,6 +474,16 @@ impl App {
             market_range: 2,
             market_hist: vec![],
             market_hist_status: String::new(),
+            market_results: vec![],
+            market_search: String::new(),
+            market_sort: 0,
+            market_cmp: None,
+            fav_quotes: vec![],
+            logos: std::collections::HashMap::new(),
+            global_stats: None,
+            alert_hits: vec![],
+            follow_text: String::new(),
+            buy_result: String::new(),
             insets: [0.0; 4],
             elem_sel: 0,
             game: None,
@@ -641,6 +681,59 @@ impl App {
                     .collect();
                 if self.graph_toks.is_empty() {
                     self.toast = Some(crate::i18n::t("No function of x found. Example: x^2 - 2x - 3").into());
+                }
+            }
+            8 => {
+                // held amount for the selected asset (stars it when missing)
+                if let Some(q) = self.market_sel.clone() {
+                    let amount: f64 = text.trim().replace(',', ".").parse().unwrap_or(-1.0);
+                    if amount < 0.0 || !amount.is_finite() {
+                        self.toast = Some(crate::i18n::t("Enter a number, e.g. 0.5").into());
+                    } else {
+                        let yahoo = q.from_search || self.market_kind == MarketKind::Stocks;
+                        match crate::portfolio::find(&self.s.fav_markets, &q.id, yahoo) {
+                            Some(i) => self.s.fav_markets[i].amount = amount,
+                            None => {
+                                let mut f = crate::portfolio::FavMarket::new(&q.id, &q.symbol, &q.name, yahoo, q.logo.clone());
+                                f.amount = amount;
+                                self.s.fav_markets.push(f);
+                            }
+                        }
+                        self.toast = Some(crate::i18n::t("Saved").into());
+                    }
+                }
+            }
+            9 => {
+                // price alert for the selected asset
+                if let Some(q) = self.market_sel.clone() {
+                    let yahoo = q.from_search || self.market_kind == MarketKind::Stocks;
+                    match crate::portfolio::parse_alert(text, &q.id, &q.symbol, yahoo) {
+                        Ok(a) => {
+                            self.s.alerts.push(a);
+                            self.toast = Some(crate::i18n::t("Alert set").into());
+                        }
+                        Err(e) => self.toast = Some(e.into()),
+                    }
+                }
+            }
+            10 => {
+                // "how much can I buy" with an amount in the quote currency
+                if let Some(q) = self.market_sel.clone() {
+                    let spend: f64 = text.trim().replace(',', ".").parse().unwrap_or(-1.0);
+                    if spend > 0.0 && q.price > 0.0 {
+                        let units = spend / q.price;
+                        self.buy_result = crate::i18n::tf(
+                            "{} {} = {} {}",
+                            &[
+                                &crate::expr::display_num(spend),
+                                &q.currency,
+                                &crate::expr::display_num(units),
+                                &q.symbol,
+                            ],
+                        );
+                    } else {
+                        self.toast = Some(crate::i18n::t("Enter a number, e.g. 1000").into());
+                    }
                 }
             }
             7 => {
@@ -1251,6 +1344,11 @@ pub enum W {
         r: Rect,
         idx: usize,
     },
+    /// Stock/crypto logo by symbol key (app.logos); drawn only when already loaded.
+    Logo {
+        r: Rect,
+        key: String,
+    },
     /// Polylines in screen coordinates (graphs); color index 0 = text, 1 = accent, 2 = dim grid.
     Plot {
         r: Rect,
@@ -1271,6 +1369,7 @@ fn shift_xy(w: &mut W, dx: f32, dy: f32) {
         | W::Text { r, .. }
         | W::Button { r, .. }
         | W::Photo { r }
+        | W::Logo { r, .. }
         | W::Thumb { r, .. } => {
             r.x += dx;
             r.y += dy;
@@ -1294,6 +1393,7 @@ fn shift(w: &mut W, dy: f32) {
         | W::Text { r, .. }
         | W::Button { r, .. }
         | W::Photo { r }
+        | W::Logo { r, .. }
         | W::Thumb { r, .. } => r.y += dy,
         W::Plot { r, lines } => {
             r.y += dy;
@@ -1372,19 +1472,21 @@ fn poly_text(p: &expr::Poly) -> String {
     poly_text5(&p.0)
 }
 
-pub const WHATS_NEW: &str = "• Games: 2048, 15-puzzle, Tetris, Snake and Minesweeper (Tools → Games)\n• Programmer mode: hex, octal, binary and bitwise operations\n• Graph up to 3 functions together, with intersection points\n• Quiz: new physics and geometry modes, streaks and records\n• Photo solver now shows step-by-step solutions\n• Formula cheat sheet in Lithuanian and English\n• Weighted grade average tool\n• Fresh look: rounded keys, new display card, custom theme color\n• Lots of small fixes and a smoother interface\n\nPrevious update:\n• Back returns to the screen you came from\n• Tap the expression to edit individual digits at the cursor\n• Drag market charts to inspect recorded prices and times\n• More market data: cap, volume, high/low where available\n• Quiz: arithmetic, equations and chemistry, scoring\n• Save your own formulas with named variables\n• Statistics: bar and pie charts\n• Share calculations as a PNG image";
+pub const WHATS_NEW: &str = "• On-device AI: the app now understands word problems with the Needle 2 model (45M) - fully offline, nothing leaves the phone\n• Ask follow-up questions after an AI solution\n• Step-by-step solution for AI word problems\n• Markets: search any stock, ETF or crypto in the world\n• Star favorites and see them on top\n• Portfolio: enter how much you hold and see the total value (EUR or USD)\n• Price alerts on any asset\n• Full price history (MAX range) and logos for stocks and crypto\n• Compare two assets on one chart, sort by gainers/losers\n• See how many cryptos and stocks exist in the world\n• Home-screen widget with your favorite prices\n• Photo solver can send a recognized problem straight to the AI";
 
 impl App {
     /// Offline or model result for the word-problem screen.
-    pub fn ask_result(&mut self, r: Option<(String, bool)>) {
-        match r.and_then(|(e, nano)| expr::eval_text(&e).map(|v| (e, v, nano))) {
-            Some((e, v, nano)) => {
+    pub fn ask_result(&mut self, r: Option<(String, u8)>) {
+        match r.and_then(|(e, solver)| expr::eval_text(&e).map(|v| (e, v, solver))) {
+            Some((e, v, solver)) => {
                 self.ask_status.clear();
-                self.ask_out = Some((
-                    e.replace('*', "×").replace('/', "÷"),
-                    expr::display_num(v),
-                    nano,
-                ));
+                let unit = crate::needle::detect_unit(&self.ask_text).unwrap_or("");
+                let answer = if unit.is_empty() {
+                    expr::display_num(v)
+                } else {
+                    format!("{} {}", expr::display_num(v), unit)
+                };
+                self.ask_out = Some((e.replace('*', "×").replace('/', "÷"), answer, solver));
             }
             None => {
                 self.ask_out = None;
@@ -1448,7 +1550,7 @@ mod release26_tests {
 #[path = "pages.rs"]
 mod pages;
 #[path = "actions.rs"]
-mod actions;
+pub mod actions;
 #[path = "calculator_ui.rs"]
 mod calculator_ui;
 #[path = "entry.rs"]

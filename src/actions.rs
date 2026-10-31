@@ -56,6 +56,10 @@ impl App {
                 }
                 if *s == Screen::Markets {
                     fx.push(Effect::FetchMarkets(self.market_kind));
+                    fx.push(Effect::FetchFavorites);
+                    if self.global_stats.is_none() {
+                        fx.push(Effect::FetchGlobal);
+                    }
                 }
             }
             Action::Back => {
@@ -126,6 +130,16 @@ impl App {
             }
             Action::TextKey(c) => match self.text_target {
                 Some((0, _)) => self.search.push(*c),
+                Some((8, _)) => {
+                    if self.market_search.chars().count() < 60 {
+                        self.market_search.push(*c);
+                    }
+                }
+                Some((9, _)) => {
+                    if self.follow_text.chars().count() < 300 {
+                        self.follow_text.push(*c);
+                    }
+                }
                 Some((2, _)) => {
                     if self.ask_text.chars().count() < 500 {
                         self.ask_text.push(*c)
@@ -144,6 +158,12 @@ impl App {
                 Some((0, _)) => {
                     self.search.pop();
                 }
+                Some((8, _)) => {
+                    self.market_search.pop();
+                }
+                Some((9, _)) => {
+                    self.follow_text.pop();
+                }
                 Some((2, _)) => {
                     self.ask_text.pop();
                 }
@@ -161,16 +181,57 @@ impl App {
             }
             Action::MarketOpen(i) => {
                 if let Some(q) = self.market_quotes.get(*i).cloned() {
-                    self.market_sel = Some(q);
-                    self.market_hist.clear();
-                    self.navigate(Screen::MarketDetail);
-                    self.scroll = 0.0;
-                    self.market_hist_status = crate::i18n::t("Loading…").into();
-                    fx.push(Effect::FetchMarketHistory(
-                        self.market_kind,
-                        self.market_sel.as_ref().map(|q| q.id.clone()).unwrap_or_default(),
-                        self.market_range,
-                    ));
+                    self.open_market_detail(q, &mut fx);
+                }
+            }
+            Action::FavOpen(i) => {
+                if let Some(q) = self.fav_quotes.get(*i).cloned() {
+                    self.open_market_detail(q, &mut fx);
+                }
+            }
+            Action::MarketSearchOpen(i) => {
+                if let Some(r) = self.market_results.get(*i) {
+                    self.market_status = crate::i18n::t("Loading market data…").into();
+                    fx.push(Effect::FetchQuote(r.symbol.clone()));
+                }
+            }
+            Action::MarketSort(i) => {
+                self.market_sort = *i;
+                sort_quotes(&mut self.market_quotes, self.market_sort);
+            }
+            Action::PortfolioToggle => {
+                self.s.portfolio_usd = !self.s.portfolio_usd;
+                fx.push(Effect::Save);
+            }
+            Action::MarketStar => {
+                if let Some(q) = self.market_sel.clone() {
+                    let starred = crate::portfolio::toggle(
+                        &mut self.s.fav_markets,
+                        crate::portfolio::FavMarket::new(
+                            &q.id,
+                            &q.symbol,
+                            &q.name,
+                            q.from_search || self.market_kind == MarketKind::Stocks,
+                            q.logo.clone(),
+                        ),
+                    );
+                    self.toast = Some(
+                        crate::i18n::t(if starred { "Added to favorites" } else { "Removed from favorites" })
+                            .into(),
+                    );
+                    fx.push(Effect::Save);
+                    fx.push(Effect::FetchFavorites);
+                    fx.push(Effect::WidgetSync);
+                }
+            }
+            Action::MarketCompare(i) => {
+                self.market_cmp = None;
+                if *i > 0 {
+                    let candidates = compare_candidates(self);
+                    if let Some((id, label, yahoo)) = candidates.get(i - 1) {
+                        fx.push(Effect::FetchCompare(id.clone(), *yahoo, self.market_range));
+                        let _ = label;
+                    }
                 }
             }
             Action::GameNav(k) => {
@@ -235,6 +296,55 @@ impl App {
                     self.scroll = 0.0;
                 }
             }
+            Action::Set("msearch_go") => {
+                let q = self.market_search.trim().to_string();
+                if q.chars().count() >= 2 {
+                    self.market_status = crate::i18n::t("Searching…").into();
+                    self.text_target = None;
+                    fx.push(Effect::Keyboard(false));
+                    fx.push(Effect::SearchMarkets(q));
+                }
+            }
+            Action::Set("msearch_clear") => {
+                self.market_search.clear();
+                self.market_results.clear();
+            }
+            Action::Set("mamount") => {
+                if self.market_sel.is_some() {
+                    fx.push(Effect::InputDialog(crate::i18n::t("How much of it do you hold? (number, 0 = nothing)").into(), "0.5".into(), 8));
+                }
+            }
+            Action::Set("malert") => {
+                if self.market_sel.is_some() {
+                    fx.push(Effect::InputDialog(crate::i18n::t("Price alert: >price triggers above, <price below").into(), ">100".into(), 9));
+                }
+            }
+            Action::Set("mbuy") => {
+                if self.market_sel.is_some() {
+                    fx.push(Effect::InputDialog(crate::i18n::t("How much can I buy: amount in the quote currency").into(), "1000".into(), 10));
+                }
+            }
+            Action::Set("ask_follow") => {
+                let t = self.follow_text.trim().to_string();
+                if !t.is_empty() && self.ask_out.is_some() {
+                    self.ask_status = crate::i18n::t("Thinking…").into();
+                    fx.push(Effect::SolveFollow(t));
+                }
+            }
+            Action::Set("photo_ask") => {
+                if let PhotoState::Done { text, .. } = &self.photo {
+                    let t = text.trim().chars().take(500).collect::<String>();
+                    if !t.is_empty() {
+                        self.ask_text = t;
+                        self.ask_out = None;
+                        self.follow_text.clear();
+                        self.navigate(Screen::Ask);
+                        self.scroll = 0.0;
+                        self.ask_status = crate::i18n::t("Thinking…").into();
+                        fx.push(Effect::Solve(self.ask_text.clone(), false));
+                    }
+                }
+            }
             Action::Set("mines_flag") => self.mines_flag = !self.mines_flag,
             Action::Set("prog_b2") => self.prog.set_base(2),
             Action::Set("prog_b8") => self.prog.set_base(8),
@@ -257,11 +367,12 @@ impl App {
             Action::MarketRange(r) => {
                 self.market_point = 0;
                 self.market_range = (*r).min(crate::market::RANGES.len() - 1);
-                if let Some(q) = &self.market_sel {
+                self.market_cmp = None;
+                if let Some(q) = self.market_sel.clone() {
                     self.market_hist.clear();
                     self.market_hist_status = crate::i18n::t("Loading…").into();
                     fx.push(Effect::FetchMarketHistory(
-                        self.market_kind,
+                        effective_kind(self.market_kind, &q),
                         q.id.clone(),
                         self.market_range,
                     ));
@@ -633,4 +744,94 @@ impl App {
         self.seed = x;
     }
 
+}
+
+/// Sort order for the market list: 0 default, 1 gainers, 2 losers, 3 A-Z.
+pub fn sort_quotes(qs: &mut Vec<Quote>, mode: usize) {
+    match mode {
+        1 => qs.sort_by(|a, b| {
+            b.change_pct
+                .unwrap_or(f64::MIN)
+                .total_cmp(&a.change_pct.unwrap_or(f64::MIN))
+        }),
+        2 => qs.sort_by(|a, b| {
+            a.change_pct
+                .unwrap_or(f64::MAX)
+                .total_cmp(&b.change_pct.unwrap_or(f64::MAX))
+        }),
+        3 => qs.sort_by(|a, b| a.symbol.cmp(&b.symbol)),
+        _ => {}
+    }
+}
+
+/// Searched assets always use the Yahoo (Stocks) pipelines.
+pub fn effective_kind(kind: MarketKind, q: &Quote) -> MarketKind {
+    if q.from_search {
+        MarketKind::Stocks
+    } else {
+        kind
+    }
+}
+
+/// Compare candidates: the other quotes of the current list plus starred ones (max 6).
+pub fn compare_candidates(app: &App) -> Vec<(String, String, bool)> {
+    let mut out: Vec<(String, String, bool)> = vec![];
+    let sel_id = app.market_sel.as_ref().map(|q| q.id.clone());
+    for q in &app.market_quotes {
+        if Some(&q.id) != sel_id.as_ref() {
+            out.push((q.id.clone(), q.symbol.clone(), q.from_search || app.market_kind == MarketKind::Stocks));
+        }
+    }
+    for f in &app.s.fav_markets {
+        if Some(&f.id) != sel_id.as_ref() && !out.iter().any(|(id, _, _)| *id == f.id) {
+            out.push((f.id.clone(), f.symbol.clone(), f.yahoo));
+        }
+    }
+    out.truncate(6);
+    out
+}
+
+impl App {
+    /// Opens the detail screen for a quote and starts loading its history.
+    pub fn open_market_detail(&mut self, q: Quote, fx: &mut Vec<Effect>) {
+        let kind = effective_kind(self.market_kind, &q);
+        self.market_sel = Some(q.clone());
+        self.market_hist.clear();
+        self.market_cmp = None;
+        self.buy_result.clear();
+        self.navigate(Screen::MarketDetail);
+        self.scroll = 0.0;
+        self.market_hist_status = crate::i18n::t("Loading…").into();
+        fx.push(Effect::FetchMarketHistory(kind, q.id, self.market_range));
+    }
+}
+
+#[cfg(test)]
+mod sort_tests {
+    use super::*;
+
+    fn q(symbol: &str, change: Option<f64>) -> Quote {
+        Quote {
+            id: symbol.into(),
+            symbol: symbol.into(),
+            name: symbol.into(),
+            price: 1.0,
+            change_pct: change,
+            currency: "EUR".into(),
+            info: vec![],
+            logo: None,
+            from_search: false,
+        }
+    }
+
+    #[test]
+    fn sorting_modes() {
+        let mut v = vec![q("B", Some(1.0)), q("A", Some(5.0)), q("C", None)];
+        sort_quotes(&mut v, 1);
+        assert_eq!(v[0].symbol, "A");
+        sort_quotes(&mut v, 3);
+        assert_eq!(v[0].symbol, "A");
+        sort_quotes(&mut v, 2);
+        assert_eq!(v[0].symbol, "B");
+    }
 }

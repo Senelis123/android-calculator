@@ -128,6 +128,11 @@ pub fn draw(
                     cv.image(th, r.inset(2.0 * d, 2.0 * d), clip);
                 }
             }
+            W::Logo { r, key } => {
+                if let Some(img) = app.logos.get(key) {
+                    cv.image(img, r.inset(2.0 * d, 2.0 * d), clip);
+                }
+            }
         }
     }
 }

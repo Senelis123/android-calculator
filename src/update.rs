@@ -128,6 +128,34 @@ pub mod android {
         Ok(Some(body))
     }
 
+    /// Binary GET (logos): reads the whole response as bytes.
+    pub(crate) fn http_get_bytes(env: &mut JNIEnv, url: &str) -> R<Option<Vec<u8>>> {
+        let jurl = env.new_string(url)?;
+        let u = env.new_object("java/net/URL", "(Ljava/lang/String;)V", &[JValue::Object(&jurl)])?;
+        let conn = env.call_method(&u, "openConnection", "()Ljava/net/URLConnection;", &[])?.l()?;
+        for (k, v) in [("Accept", "image/*"), ("User-Agent", "calculator-rust/2.5")] {
+            let (k, v) = (env.new_string(k)?, env.new_string(v)?);
+            env.call_method(&conn, "setRequestProperty", "(Ljava/lang/String;Ljava/lang/String;)V", &[JValue::Object(&k), JValue::Object(&v)])?;
+        }
+        env.call_method(&conn, "setConnectTimeout", "(I)V", &[JValue::Int(10_000)])?;
+        env.call_method(&conn, "setReadTimeout", "(I)V", &[JValue::Int(10_000)])?;
+        let code = env.call_method(&conn, "getResponseCode", "()I", &[])?.i()?;
+        if code != 200 { env.call_method(&conn, "disconnect", "()V", &[])?; return Ok(None); }
+        let input = env.call_method(&conn, "getInputStream", "()Ljava/io/InputStream;", &[])?.l()?;
+        let baos = env.new_object("java/io/ByteArrayOutputStream", "()V", &[])?;
+        let buf = env.byte_array_from_slice(&[0u8; 8192])?;
+        loop {
+            let n = env.call_method(&input, "read", "([B)I", &[JValue::Object(&buf)])?.i()?;
+            if n < 0 { break; }
+            env.call_method(&baos, "write", "([BII)V", &[JValue::Object(&buf), JValue::Int(0), JValue::Int(n)])?;
+        }
+        let bytes = env.call_method(&baos, "toByteArray", "()[B", &[])?.l()?;
+        let arr: jni::objects::JByteArray = bytes.into();
+        let bytes = env.convert_byte_array(arr)?;
+        env.call_method(&conn, "disconnect", "()V", &[])?;
+        Ok(Some(bytes))
+    }
+
     /// Returns the download id.
     fn enqueue_download(env: &mut JNIEnv, activity: &JObject, url: &str, tag: &str) -> R<i64> {
         let svc = env.new_string("download")?;

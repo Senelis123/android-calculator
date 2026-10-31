@@ -115,12 +115,76 @@ impl App {
                         wrap: false,
                     });
                     y += 34.0 * d;
+                    // logo
+                    if self.logos.contains_key(&q.symbol) {
+                        out.push(W::Logo { r: Rect::new(x + w - 44.0 * d, area.y + 8.0 * d, 36.0 * d, 36.0 * d), key: q.symbol.clone() });
+                    }
+                    // star + amount + alert + buy
+                    let yahoo = q.from_search || self.market_kind == MarketKind::Stocks;
+                    let starred = crate::portfolio::find(&self.s.fav_markets, &q.id, yahoo).is_some();
+                    let amount = crate::portfolio::find(&self.s.fav_markets, &q.id, yahoo)
+                        .map(|i| self.s.fav_markets[i].amount)
+                        .unwrap_or(0.0);
+                    chips(out, &mut y, &[
+                        (
+                            if starred { "★ Favorite".into() } else { crate::i18n::t("☆ Star").into() },
+                            Action::MarketStar,
+                            starred,
+                        ),
+                        (
+                            if amount > 0.0 {
+                                crate::i18n::tf("Held: {}", &[&crate::expr::display_num(amount)])
+                            } else {
+                                crate::i18n::t("Set amount").into()
+                            },
+                            Action::Set("mamount"),
+                            amount > 0.0,
+                        ),
+                        (crate::i18n::t("Price alert").into(), Action::Set("malert"), false),
+                        (crate::i18n::t("How much can I buy").into(), Action::Set("mbuy"), false),
+                    ]);
+                    if amount > 0.0 {
+                        row(
+                            out,
+                            &mut y,
+                            crate::i18n::t("Your holding"),
+                            &format!("{} {}", crate::expr::display_num(amount * q.price), q.currency),
+                            Action::None,
+                        );
+                    }
+                    if !self.buy_result.is_empty() {
+                        para(out, &mut y, &self.buy_result, 14.0 * d);
+                    }
+                    let my_alerts: Vec<String> = self
+                        .s
+                        .alerts
+                        .iter()
+                        .filter(|a| a.id == q.id)
+                        .map(|a| format!("{} {}", if a.above { "≥" } else { "≤" }, crate::expr::display_num(a.target)))
+                        .collect();
+                    if !my_alerts.is_empty() {
+                        para(out, &mut y, &crate::i18n::tf("Alerts: {}", &[&my_alerts.join(", ")]), 12.0 * d);
+                    }
                     let items: Vec<(String, Action, bool)> = crate::market::RANGES
                         .iter()
                         .enumerate()
                         .map(|(i, r)| (r.0.to_string(), Action::MarketRange(i), i == self.market_range))
                         .collect();
                     chips(out, &mut y, &items);
+                    // compare with another asset on the same chart
+                    {
+                        let candidates = crate::app::actions::compare_candidates(self);
+                        let mut items: Vec<(String, Action, bool)> = vec![(
+                            crate::i18n::t("Compare: off").into(),
+                            Action::MarketCompare(0),
+                            self.market_cmp.is_none(),
+                        )];
+                        for (i, (_id, label, _y)) in candidates.iter().enumerate() {
+                            let on = self.market_cmp.as_ref().map(|(l, _)| l == _id).unwrap_or(false);
+                            items.push((label.clone(), Action::MarketCompare(i + 1), on));
+                        }
+                        chips(out, &mut y, &items);
+                    }
                     let gh = w * 0.75;
                     let r = Rect::new(x, y, w, gh);
                     out.push(W::Fill {
@@ -154,6 +218,50 @@ impl App {
                             pts.push((sx(l.0), sy(l.1)));
                         }
                         lines.push((1, pts));
+                        if let Some((_label, cmp)) = &self.market_cmp {
+                            if cmp.len() >= 2 {
+                                // normalized to % change from its first point, same width
+                                let base = cmp[0].1.max(1e-12);
+                                let pbase = hist[0].1.max(1e-12);
+                                let pn: Vec<f64> = hist.iter().map(|p| p.1 / pbase).collect();
+                                let cn: Vec<f64> = cmp.iter().map(|p| p.1 / base).collect();
+                                let lo = pn.iter().chain(cn.iter()).fold(f64::MAX, |a, b| a.min(*b));
+                                let hi = pn.iter().chain(cn.iter()).fold(f64::MIN, |a, b| a.max(*b));
+                                let span = if hi > lo { hi - lo } else { 0.02 };
+                                let (y0, y1) = (lo - span * 0.08, hi + span * 0.08);
+                                let syn = |v: f64| inner.y + inner.h - ((v - y0) / (y1 - y0)) as f32 * inner.h;
+                                lines.truncate(4 + 1); // grid + primary
+                                let step = (cmp.len() / 240).max(1);
+                                let mut cpts: Vec<(f32, f32)> = cmp
+                                    .iter()
+                                    .enumerate()
+                                    .step_by(step)
+                                    .map(|(i, p)| {
+                                        (
+                                            inner.x + i as f32 / (cmp.len() - 1).max(1) as f32 * inner.w,
+                                            syn(p.1 / base),
+                                        )
+                                    })
+                                    .collect();
+                                if let Some(l) = cmp.last() {
+                                    cpts.push((inner.x + inner.w, syn(l.1 / base)));
+                                }
+                                // redraw primary normalized so both share the % scale
+                                lines.pop();
+                                let ppts: Vec<(f32, f32)> = pn
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, v)| {
+                                        (
+                                            inner.x + i as f32 / (pn.len() - 1).max(1) as f32 * inner.w,
+                                            syn(*v),
+                                        )
+                                    })
+                                    .collect();
+                                lines.push((1, ppts));
+                                lines.push((0, cpts));
+                            }
+                        }
                         let index = self.market_point.min(hist.len()-1);
                         let chosen = hist[index];
                         lines.push((0,vec![(sx(chosen.0),inner.y),(sx(chosen.0),inner.bottom())]));
@@ -639,6 +747,8 @@ impl App {
                         y += 52.0 * d;
                         if tokens.contains(&Tok::X) {
                             out.push(W::Button { r: Rect::new(x, y, w, 44.0 * d), label: crate::i18n::t("Detailed steps").into(), px: 15.0 * d, kind: Kind::Chip, action: Action::Set("photo_steps") });
+                        y += 50.0 * d;
+                        out.push(W::Button { r: Rect::new(x, y, w, 44.0 * d), label: crate::i18n::t("Solve as a word problem (on-device AI)").into(), px: 15.0 * d, kind: Kind::Chip, action: Action::Set("photo_ask") });
                             y += 52.0 * d;
                         }
                         if !others.is_empty() {
