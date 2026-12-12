@@ -163,7 +163,8 @@ impl App {
                     let hi = &self.s.history[i];
                     let editing = self.text_target == Some((1, i));
                     let has_note = !hi.note.is_empty() || editing;
-                    let rh = if has_note { 88.0 } else { 64.0 } * d;
+                    let rh = if has_note { 126.0 } else { 102.0 } * d;
+                    let action_y = y + rh - 42.0 * d;
                     let r = Rect::new(x, y, w, rh);
                     out.push(W::Button {
                         r,
@@ -174,7 +175,7 @@ impl App {
                     });
                     let tag = if hi.photo { "◉ " } else { "" };
                     out.push(W::Text {
-                        r: Rect::new(r.x + 144.0 * d, r.y + 4.0 * d, r.w - 156.0 * d, 26.0 * d),
+                        r: Rect::new(r.x + 12.0 * d, r.y + 4.0 * d, r.w - 24.0 * d, 26.0 * d),
                         text: format!("{tag}{}", hi.expr),
                         px: 14.0 * d,
                         bold: false,
@@ -183,7 +184,7 @@ impl App {
                         wrap: false,
                     });
                     out.push(W::Text {
-                        r: Rect::new(r.x + 144.0 * d, r.y + 28.0 * d, r.w - 156.0 * d, 32.0 * d),
+                        r: Rect::new(r.x + 12.0 * d, r.y + 28.0 * d, r.w - 24.0 * d, 32.0 * d),
                         text: hi.result.clone(),
                         px: 20.0 * d,
                         bold: true,
@@ -193,7 +194,7 @@ impl App {
                     });
                     if has_note {
                         out.push(W::Text {
-                            r: Rect::new(r.x + 12.0 * d, r.y + 60.0 * d, r.w - 24.0 * d, 24.0 * d),
+                            r: Rect::new(r.x + 12.0 * d, r.y + 58.0 * d, r.w - 24.0 * d, 24.0 * d),
                             text: format!("✎ {}{}", hi.note, if editing { "|" } else { "" }),
                             px: 13.0 * d,
                             bold: false,
@@ -203,28 +204,28 @@ impl App {
                         });
                     }
                     out.push(W::Button {
-                        r: Rect::new(r.x + 4.0 * d, r.y + 8.0 * d, 42.0 * d, 44.0 * d),
+                        r: Rect::new(r.x + 4.0 * d, action_y, 42.0 * d, 36.0 * d),
                         label: if hi.pinned {
                             "★".into()
                         } else {
                             "☆".into()
                         },
                         px: 20.0 * d,
-                        kind: Kind::Flat,
+                        kind: Kind::Chip,
                         action: Action::Pin(i),
                     });
                     out.push(W::Button {
-                        r: Rect::new(r.x + 48.0 * d, r.y + 8.0 * d, 42.0 * d, 44.0 * d),
+                        r: Rect::new(r.x + 48.0 * d, action_y, 42.0 * d, 36.0 * d),
                         label: "✎".into(),
                         px: 18.0 * d,
-                        kind: Kind::Flat,
+                        kind: Kind::Chip,
                         action: if editing {
                             Action::EndText
                         } else {
                             Action::StartText(1, i)
                         },
                     });
-                    out.push(W::Button {r:Rect::new(r.x+96.0*d,r.y+8.0*d,42.0*d,44.0*d),label:"↗".into(),px:17.0*d,kind:Kind::Flat,action:Action::ShareHistoryImage(i)});
+                    out.push(W::Button {r:Rect::new(r.x+96.0*d,action_y,42.0*d,36.0*d),label:"↗".into(),px:17.0*d,kind:Kind::Chip,action:Action::ShareHistoryImage(i)});
                     y += rh + 4.0 * d;
                 }
                 if !self.s.history.is_empty() {
@@ -1494,4 +1495,4 @@ impl App {
         }
         y - area.y + 24.0 * d
     }
-}
+                        }
