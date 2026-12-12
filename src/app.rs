@@ -1630,4 +1630,4 @@ mod regression_2_10_tests {
         assert!(text.ends_with('…'));
         assert_eq!(text.lines().count(), 3);
     }
-        }
+}
