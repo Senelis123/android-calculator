@@ -246,8 +246,9 @@ pub fn phys_labels(mode: usize) -> &'static [&'static str] {
         3 => &["Mass m (kg)", "Height h (m)"],
         4 => &["Force F (N)", "Distance s (m)"],
         5 => &["Work W (J)", "Time t (s)"],
-        6 | 8 => &["Current I (A)", "Resistance R (Ω)"],
+        6 => &["Current I (A)", "Resistance R (Ω)"],
         7 => &["Voltage U (V)", "Resistance R (Ω)"],
+        8 => &["Voltage U (V)", "Current I (A)"],
         9 => &["Mass m (kg)", "Volume V (m³)"],
         10 => &["Force F (N)", "Area A (m²)"],
         11 => &["Density ρ (kg/m³)", "Depth h (m)"],
@@ -650,5 +651,20 @@ mod element_tests {
         assert_eq!(ELEMENTS.len(), 118);
         assert_eq!(ELEMENTS[25].0, "Fe");
         assert_eq!(electron_config(26), "1s² 2s² 2p⁶ 3s² 3p⁶ 4s² 3d⁶");
+    }
+}
+
+#[cfg(test)]
+mod regression_2_10_tests {
+    use super::*;
+
+    /// P = U·I must ask for voltage and current, not current and resistance.
+    #[test]
+    fn power_ui_labels_match_the_formula() {
+        assert_eq!(phys_labels(8), &["Voltage U (V)", "Current I (A)"]);
+        let o = physics(8, &[12.0, 2.0]);
+        assert_eq!(o[0].1, "24 W");
+        // U = I·R keeps its own labels
+        assert_eq!(phys_labels(6), &["Current I (A)", "Resistance R (Ω)"]);
     }
 }
