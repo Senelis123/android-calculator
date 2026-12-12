@@ -355,9 +355,9 @@ impl App {
                 Ok(s) => s,
                 Err(e) => solve_error_text(&e).to_string(),
             };
-            self.s
-                .history
-                .insert(0, HistItem::new(line0.clone(), text.clone(), None));
+            let mut history = HistItem::new(line0.clone(), text.clone(), None);
+            if has_x { history.graph_expr = Some(expr::editable_text(&self.tokens)); }
+            self.s.history.insert(0, history);
             self.result = Some((line0, text));
             self.tokens.clear();
             self.just_evaluated = true;
@@ -405,9 +405,9 @@ impl App {
                 ),
                 Err(e) => (solve_error_text(&e).to_string(), None),
             };
-            self.s
-                .history
-                .insert(0, HistItem::new(line.clone(), text.clone(), value));
+            let mut history = HistItem::new(line.clone(), text.clone(), value);
+            history.graph_expr = Some(expr::editable_text(&self.tokens));
+            self.s.history.insert(0, history);
             self.result = Some((line, text));
             self.tokens = value.map(|v| vec![Tok::Num(plain(v))]).unwrap_or_default();
             if let Some(v) = value {

@@ -81,21 +81,41 @@ impl App {
                 action: Action::UpdateBanner,
             });
         } else if let Some(msg) = &self.toast {
-            let tw = 40.0 * d + msg.chars().count() as f32 * 8.0 * d;
-            let r = Rect::new((w - tw) / 2.0, h - 90.0 * d, tw, 36.0 * d);
+            let fonts = Fonts::new();
+            let px = 14.0 * d;
+            let effective_px = px * font_scale();
+            let inset = (12.0 * d).min(w * 0.1);
+            let tw = (fonts.width(msg, effective_px, false) + 4.0 * inset)
+                .min(w - 2.0 * inset);
+            let text_w = (tw - 2.0 * inset).max(1.0);
+            let mut lines = fonts.wrap(msg, effective_px, false, text_w);
+            if lines.len() > 3 {
+                lines.truncate(3);
+                if let Some(last) = lines.last_mut() {
+                    while !last.is_empty()
+                        && fonts.width(&format!("{last}…"), effective_px, false) > text_w
+                    {
+                        last.pop();
+                    }
+                    last.push('…');
+                }
+            }
+            let (asc, desc, lh) = fonts.line(effective_px, false);
+            let th = asc - desc + lh * lines.len().saturating_sub(1) as f32 + 12.0 * d;
+            let r = Rect::new((w - tw) / 2.0, h - th - 16.0 * d, tw, th);
             out.push(W::Fill {
                 r,
                 c: [0x33, 0x33, 0x33],
-                radius: 18.0 * d,
+                radius: 12.0 * d,
             });
             out.push(W::Text {
-                r,
-                text: msg.clone(),
-                px: 14.0 * d,
+                r: r.inset(inset, 0.0),
+                text: lines.join("\n"),
+                px,
                 bold: false,
                 c: [0xFF, 0xFF, 0xFF],
                 align: 1,
-                wrap: false,
+                wrap: true,
             });
         }
         if let Some(c) = &self.crash {
@@ -191,11 +211,24 @@ impl App {
         let src = if self.tokens.contains(&Tok::X) {
             self.tokens.clone()
         } else {
+            // Reuse the most recent x-expression from the history (stored as display text).
             self.s
                 .history
                 .iter()
-                .find(|h| h.expr.contains('x'))
-                .map(|_| vec![])
+                .filter(|h| h.expr.contains('x'))
+                .filter_map(|h| {
+                    if let Some(raw) = &h.graph_expr {
+                        return expr::tokenize_edit(raw);
+                    }
+                    // Legacy records contain localized display text. Only retry when
+                    // there are no decimal/group marks whose meaning could be ambiguous.
+                    let raw = h.expr.replace(['\u{202f}', '\u{a0}'], "");
+                    if raw.contains(['.', ',', '\'']) { return None; }
+                    let raw = raw.replace("sin⁻¹", "asin").replace("cos⁻¹", "acos")
+                        .replace("tan⁻¹", "atan").replace("ⁿ√", "root");
+                    expr::tokenize_edit(&raw)
+                })
+                .find(|tokens| tokens.contains(&Tok::X) && !tokens.contains(&Tok::I))
                 .unwrap_or_default()
         };
         if let Some(p) = src
@@ -262,10 +295,23 @@ impl App {
             kind: Kind::Chip,
             action: Action::Back,
         });
+        // reserve room for the Clear button only on the history screen that shows it
+        let clear_w = (72.0 * d).min(w * 0.3);
+        let reserve = if self.screen == Screen::History && !self.s.history.is_empty() {
+            clear_w + 20.0 * d
+        } else {
+            16.0 * d
+        };
+        let title_r = Rect::new(56.0 * d, 0.0, (w - 56.0 * d - reserve).max(0.0), h);
+        // shrink long translated titles instead of clipping them (align 0 does not auto-shrink)
+        let title_px = {
+            let tw = Fonts::new().width(&title, 19.0 * d, true);
+            if tw > title_r.w { 19.0 * d * title_r.w / tw } else { 19.0 * d }
+        };
         out.push(W::Text {
-            r: Rect::new(56.0 * d, 0.0, w - 170.0 * d, h),
+            r: title_r,
             text: title,
-            px: 19.0 * d,
+            px: title_px,
             bold: true,
             c: t.text,
             align: 0,
@@ -273,7 +319,7 @@ impl App {
         });
         if self.screen == Screen::History && !self.s.history.is_empty() {
             out.push(W::Button {
-                r: Rect::new(w - 110.0 * d, 10.0 * d, 98.0 * d, 36.0 * d),
+                r: Rect::new(w - clear_w - 12.0 * d, 10.0 * d, clear_w, 36.0 * d),
                 label: crate::i18n::t("Clear").into(),
                 px: 14.0 * d,
                 kind: Kind::Chip,

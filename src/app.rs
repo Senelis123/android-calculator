@@ -17,6 +17,8 @@ pub fn version() -> &'static str {
 pub struct HistItem {
     pub expr: String,
     pub result: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    graph_expr: Option<String>,
     pub value: Option<f64>,
     #[serde(default)]
     pub pinned: bool,
@@ -30,6 +32,7 @@ impl HistItem {
         HistItem {
             expr,
             result,
+            graph_expr: None,
             value,
             pinned: false,
             note: String::new(),
@@ -1079,7 +1082,8 @@ impl App {
             };
             if let (Ok(lp), Ok(rp)) = (ev.eval_poly(l), ev.eval_poly(r)) {
                 let [c, b, a] = [lp.0[0] - rp.0[0], lp.0[1] - rp.0[1], lp.0[2] - rp.0[2]];
-                if a.abs() < 1e-12 && b.abs() > 1e-12 {
+                let cubic = lp.0[3] != rp.0[3];
+                if !cubic && a.abs() < 1e-12 && b.abs() > 1e-12 {
                     steps.push(crate::i18n::tf(
                         "Move terms: {}x = {}",
                         &[&display_num(b), &display_num(-c)],
@@ -1088,7 +1092,7 @@ impl App {
                         "Divide by {}: x = {} ÷ {}",
                         &[&display_num(b), &display_num(-c), &display_num(b)],
                     ));
-                } else if a.abs() > 1e-12 {
+                } else if !cubic && a.abs() > 1e-12 {
                     steps.push(crate::i18n::tf(
                         "Quadratic equation: a = {}, b = {}, c = {}",
                         &[&display_num(a), &display_num(b), &display_num(c)],
@@ -1102,7 +1106,20 @@ impl App {
             }
             let ans = match ev.solve(tokens) {
                 Ok(r) if r.len() == 1 => format!("x = {}", display_num(r[0])),
-                Ok(r) => format!("x₁ = {};  x₂ = {}", display_num(r[0]), display_num(r[1])),
+                Ok(r) => r
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| {
+                        format!(
+                            "x{} = {}",
+                            ["₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉"]
+                                .get(i)
+                                .unwrap_or(&""),
+                            display_num(*v)
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(";  "),
                 Err(e) => solve_error_text(&e).to_string(),
             };
             (ans, steps)
@@ -1472,7 +1489,7 @@ fn poly_text(p: &expr::Poly) -> String {
     poly_text5(&p.0)
 }
 
-pub const WHATS_NEW: &str = "• On-device AI: the app now understands word problems with the Needle 2 model (45M) - fully offline, nothing leaves the phone\n• Ask follow-up questions after an AI solution\n• Step-by-step solution for AI word problems\n• Markets: search any stock, ETF or crypto in the world\n• Star favorites and see them on top\n• Portfolio: enter how much you hold and see the total value (EUR or USD)\n• Price alerts on any asset\n• Full price history (MAX range) and logos for stocks and crypto\n• Compare two assets on one chart, sort by gainers/losers\n• See how many cryptos and stocks exist in the world\n• Home-screen widget with your favorite prices\n• Photo solver can send a recognized problem straight to the AI";
+pub const WHATS_NEW: &str = "• Equation steps in your language: step-by-step solutions are now translated into all app languages\n• Graph screen now offers your last x-expression from the history\n• Photo solver shows every solution of cubic equations\n• Physics formulas: correct field labels for P = U·I\n• Quiz: kinetic energy questions no longer mark a rounded answer as correct\n• Long messages no longer run off the screen";
 
 impl App {
     /// Offline or model result for the word-problem screen.
@@ -1564,3 +1581,53 @@ mod extra_pages;
 #[path = "render.rs"]
 mod render;
 pub use render::{draw,text_in,PHOTO_SRC_W};
+
+#[cfg(test)]
+mod regression_2_10_tests {
+    use super::*;
+
+    /// Photo solver must list every real root, including the third root of a cubic.
+    #[test]
+    fn photo_answer_lists_all_cubic_roots() {
+        let app = App::default();
+        let toks = expr::tokenize_edit("x^3 - 6x^2 + 11x - 6 = 0").unwrap();
+        let (ans, steps) = app.photo_answer(&toks);
+        assert!(steps.is_empty(), "a cubic must not show quadratic steps");
+        assert!(ans.contains("x₁ = 1"), "{ans}");
+        assert!(ans.contains("x₂ = 2"), "{ans}");
+        assert!(ans.contains("x₃ = 3"), "{ans}");
+    }
+
+    /// The graph screen falls back to the most recent x-expression in the history.
+    #[test]
+    fn graph_tokens_reuses_history_expression() {
+        let mut app = App::default();
+        assert!(app.graph_tokens().is_empty());
+        app.s.history.insert(0, HistItem::new("x² − 2x − 3".into(), "…".into(), None));
+        let t = app.graph_tokens();
+        assert!(t.contains(&Tok::X), "{t:?}");
+        // an equation from the history is graphed as left − right
+        let mut app = App::default();
+        app.s.history.insert(0, HistItem::new("x + 1 = 3".into(), "…".into(), None));
+        let t = app.graph_tokens();
+        assert!(t.contains(&Tok::X), "{t:?}");
+    }
+
+    /// Long toasts stay inside the screen instead of overflowing it.
+    #[test]
+    fn toast_is_clamped_to_screen_width() {
+        let (w, h, d) = (360.0f32, 740.0f32, 1.75f32);
+        let mut app = App::default();
+        let msg = "This is a very long message that used to overflow the screen in some languages because its width was estimated from the character count".repeat(2);
+        app.toast = Some(msg.clone());
+        let frame = app.build(w, h, d);
+        let toast = frame.widgets.iter().find_map(|wd| match wd {
+            W::Text { r, text, wrap: true, .. } if text.starts_with("This is a") => Some((r, text)),
+            _ => None,
+        });
+        let (r, text) = toast.expect("toast is rendered");
+        assert!(r.x >= 0.0 && r.right() <= w);
+        assert!(text.ends_with('…'));
+        assert_eq!(text.lines().count(), 3);
+    }
+}

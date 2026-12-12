@@ -120,7 +120,8 @@ pub fn question(seed: u64, mode: usize) -> Question {
                  tf("F = ma = {} × {} = {}", &[&v, &a, &(v * a)]))
             }
             2 => {
-                let vv = ((seed / 13) % 9 + 2) as i64;
+                // even speed, so m·v²/2 is always an exact integer answer
+                let vv = ((seed / 13) % 9 + 1) as i64 * 2;
                 (tf("Kinetic energy of {} kg moving at {} m/s: E = mv²/2 (J)?", &[&v, &vv]), v * vv * vv / 2,
                  tf("E = {} × {}² / 2 = {}", &[&v, &vv, &(v * vv * vv / 2)]))
             }
@@ -249,6 +250,27 @@ mod tests {
                 assert_eq!(q.options.len(), 4);
                 assert!(q.answer < 4);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod regression_2_10_tests {
+    use super::*;
+
+    /// Kinetic-energy questions must have an exact integer answer (m·v²/2 with even v).
+    #[test]
+    fn kinetic_energy_answers_are_exact() {
+        for seed in 0..2000u64 {
+            if seed % 5 != 2 {
+                continue;
+            }
+            let q = question(seed, 3);
+            let v = (seed % 16 + 2) as f64;
+            let vv = ((seed / 13) % 9 + 1) as f64 * 2.0;
+            let exact = v * vv * vv / 2.0;
+            let shown: f64 = q.options[q.answer].parse().unwrap();
+            assert_eq!(shown, exact, "seed {seed}: answer truncated");
         }
     }
 }

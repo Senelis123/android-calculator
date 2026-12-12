@@ -37,6 +37,10 @@ fn main() {
         else if let Some(n) = s.strip_prefix("gt:") { for _ in 0..n.parse().unwrap_or(1) { app.handle(&Action::Tick); } }
         else if let Some(n) = s.strip_prefix("pk:") { for c in n.split('_') { let c: &'static str = Box::leak(c.to_string().into_boxed_str()); app.handle(&Action::ProgKey(c)); } }
         else if s == "whatsnew" { app.whats_new = true; }
+        else if let Some(t) = s.strip_prefix("hist:") {
+            let (expr, result) = t.split_once('|').unwrap_or((t, "…"));
+            app.s.history.insert(0, HistItem::new(expr.replace('_', " "), result.into(), None));
+        }
         else if s == "crash" { app.crash = Some("Java error (main, 2.3.0.0):\njava.lang.RuntimeException: Unable to start activity ComponentInfo{com.example.androidcalculator.rust/android.app.NativeActivity}: java.lang.IllegalArgumentException: Unable to find native library main using classloader: PathClassLoader[DexPathList[[zip file \"/data/app/~~abc/base.apk\"],nativeLibraryDirectories=[/data/app/~~abc/lib/arm64, /system/lib64]]]\n\tat android.app.NativeActivity.onCreate(NativeActivity.java:164)\n\tat android.app.Activity.performCreate(Activity.java:8960)\n\tat android.app.Activity.performCreate(Activity.java:8938)\n\tat android.app.Instrumentation.callActivityOnCreate(Instrumentation.java:1526)\n\tat android.app.ActivityThread.performLaunchActivity(ActivityThread.java:4262)\n\tat android.app.ActivityThread.handleLaunchActivity(ActivityThread.java:4467)\n\tat android.app.servertransaction.LaunchActivityItem.execute(LaunchActivityItem.java:222)\n\tat android.app.servertransaction.TransactionExecutor.executeNonLifecycleItem(TransactionExecutor.java:133)\n\tat android.app.servertransaction.TransactionExecutor.executeLifecycleItemSequence(TransactionExecutor.java:103)".repeat(3)); }
         else if s == "onehand" { app.s.one_hand = 1; }
         else if s == "graph" { app.handle(&Action::Nav(Screen::Graph)); }

@@ -74,6 +74,15 @@ RELEASE_KEYSTORE_BASE64, RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS.
 Do not commit a production or release keystore to the repository.
 
 
+## 2.10.0.0
+
+- **Equation steps in your language**: step-by-step solutions (linear, quadratic, cubic, inequalities) are now translated into all app languages; they were English-only before.
+- **Graph screen** now offers the most recent x-expression from the history (the fallback previously discarded what it found, so Graph was empty unless the expression was still on the display).
+- **Photo solver** shows every solution of cubic equations (only x₁ and x₂ were shown).
+- **Physics formulas**: the P = U·I mode asked for "Current" and "Resistance" while computing voltage × current; it now asks for Voltage and Current.
+- **Quiz**: kinetic-energy questions could show a truncated (rounded-down) value as the correct answer; speeds are now even so every answer is exact.
+- Long toast messages are measured and clamped instead of overflowing the screen.
+
 ## 2.9.0.0
 
 - **On-device AI word problems**: the built-in Needle 2 model (45M parameters, Cactus Compute, Apache-2.0) understands word problems fully offline - it picks the expression and the calculator's own evaluator computes the answer. Follow-up questions and step-by-step solutions included.
