@@ -1,6 +1,6 @@
 [package]
 name = "calculator"
-version = "2.9.0"
+version = "2.10.0"
 edition = "2021"
 description = "Android calculator, rewritten in Rust (NativeActivity, no Java)"
 
